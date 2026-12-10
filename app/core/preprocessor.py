@@ -458,11 +458,52 @@ def refine_sheet_alignment(warped: np.ndarray) -> np.ndarray:
     refined, _, _, _, _ = refine_sheet_alignment_with_info(warped)
     return refined
 
+_ROTATIONS = {
+    0: None,
+    90: cv2.ROTATE_90_CLOCKWISE,
+    180: cv2.ROTATE_180,
+    270: cv2.ROTATE_90_COUNTERCLOCKWISE,
+}
+
+
 def warp_perspective_sheet_with_info(image: np.ndarray) -> Tuple[Optional[np.ndarray], bool, str, Dict[str, Any]]:
     """
     Nắn góc ảnh chụp điện thoại về kích thước chuẩn A4 kèm thông tin chẩn đoán
     quá trình định vị (khớp lưới 31 mốc, OpenCV 4 góc, số mốc TPS nội bộ).
+
+    Bước 2 - tự xoay chiều: nếu ảnh ở chiều gốc không qua được cổng kiểm định, thử xoay
+    180/90/270 độ. Lưới 31 mốc không đối xứng (khung SBD/Mã đề chỉ ở góc trên-phải) nên
+    chỉ đúng một chiều xoay qua được cổng kiểm định; các chiều sai bị từ chối như trước.
+    marker_info["rotation"] = số độ đã xoay ảnh theo chiều kim đồng hồ.
     """
+    h, w = image.shape[:2]
+    # Ảnh nằm ngang (rộng > cao) gần như chắc chắn là phiếu bị xoay 90/270: thử các chiều đó trước
+    order = [90, 270, 0, 180] if w > h * 1.1 else [0, 180, 90, 270]
+
+    first: Optional[Tuple[Optional[np.ndarray], bool, str, Dict[str, Any]]] = None
+    for deg in order:
+        rot = image if _ROTATIONS[deg] is None else cv2.rotate(image, _ROTATIONS[deg])
+        warped, ok, err, info = _warp_perspective_single(rot)
+        info["rotation"] = deg
+        if ok:
+            if deg != 0:
+                info["rotation_reason"] = (
+                    f"Ảnh chụp bị xoay; đã tự xoay {deg}° theo chiều kim đồng hồ "
+                    f"(khớp {info.get('tps_anchors', 0)} mốc)"
+                )
+            return warped, ok, err, info
+        if first is None:
+            first = (warped, ok, err, info)
+
+    # Không chiều nào đạt: báo lỗi theo chiều thử đầu tiên (chiều có khả năng đúng nhất)
+    warped, ok, err, info = first
+    info["rotation"] = None
+    info["rotations_tried"] = order
+    return warped, ok, err, info
+
+
+def _warp_perspective_single(image: np.ndarray) -> Tuple[Optional[np.ndarray], bool, str, Dict[str, Any]]:
+    """Nắn ảnh ở đúng chiều đang có (không thử xoay)."""
     marker_pts, marker_info = find_scannable_markers_with_info(image)
 
     # Bước 3: khớp toàn bộ lưới 31 mốc. 4 góc của OpenCV (nếu có) chỉ là một giả thuyết ban đầu,

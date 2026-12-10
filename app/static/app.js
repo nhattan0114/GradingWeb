@@ -1293,7 +1293,7 @@ function openInspectorModal(resultId) {
                 Ảnh nắn không đáng tin cậy (chưa chấm)
             </div>
             <div><b>Nguyên nhân:</b> ${escapeHtml(markerDiag.quality_reason_detail || "Không xác định")}</div>
-            <div class="text-red-800"><b>Cách xử lý:</b> Chụp lại thẳng từ trên xuống, đúng chiều phiếu (khung SBD/Mã đề ở góc trên bên phải), đủ sáng, không rung, thấy rõ toàn bộ phiếu.</div>
+            <div class="text-red-800"><b>Cách xử lý:</b> Chụp lại thẳng từ trên xuống, đủ sáng, không rung, thấy rõ toàn bộ phiếu.</div>
         `;
         issuesContainer.appendChild(fixBlock);
     } else if (r.exam_code === "LỖI_4_GÓC") {
@@ -1349,6 +1349,16 @@ function openInspectorModal(resultId) {
             <div><b>Xử lý:</b> OpenCV đã bù góc &amp; căn chỉnh ${escapeHtml(markerDiag.tps_anchors ?? 0)} mốc nội bộ.</div>
         `;
         issuesContainer.appendChild(fbBlock);
+    }
+
+    if (markerDiag && markerDiag.rotation) {
+        const rotBlock = document.createElement("div");
+        rotBlock.className = "p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-950 flex items-center gap-1.5";
+        rotBlock.innerHTML = `
+            <i data-lucide="rotate-cw" class="w-4 h-4 text-sky-600"></i>
+            Ảnh chụp bị xoay, hệ thống đã tự xoay ${escapeHtml(markerDiag.rotation)}° trước khi chấm.
+        `;
+        issuesContainer.appendChild(rotBlock);
     }
 
     if (r.flagged_issues && r.flagged_issues.length > 0) {
