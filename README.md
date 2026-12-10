@@ -65,6 +65,7 @@ GradingWeb/
 │       ├── index.html               # Giao diện người dùng web
 │       └── app.js                   # Logic xử lý giao diện phía client
 ├── samples/                         # Ảnh bài thi mẫu thực tế kiểm thử
+├── tools/phone_access.ps1           # Kiểm tra / mở cổng 8000 cho điện thoại (setup_env, run_web gọi)
 ├── requirements.txt                 # Danh sách thư viện phụ thuộc
 ├── run_server.py                    # Script chạy FastAPI server
 ├── run_web.bat                      # Phím tắt chạy nhanh trên Windows
@@ -136,14 +137,34 @@ python run_server.py
 #### Kiểm thử
 ```bash
 python tests/test_scoring_rules.py                 # quy chế chấm điểm
+python tests/test_phone_access.py                  # đăng nhập PIN cho điện thoại
 python tests/regression/run_regression.py          # hồi quy trên bộ ảnh thật (cần thư mục ảnh D:/Ktra_GK)
 ```
 
 ---
 
 ### 🌐 Truy cập ứng dụng
-- **Trên máy tính:** Mở trình duyệt và truy cập: [http://localhost:8000](http://localhost:8000)
-- **Trên điện thoại:** Kết nối điện thoại cùng mạng WiFi với máy tính và truy cập theo địa chỉ IP hiển thị trên màn hình console (ví dụ: `http://192.168.1.x:8000`).
+- **Trên máy tính:** mở [http://localhost:8000](http://localhost:8000) (`run_web.bat` tự mở). Máy tính chạy hệ thống không cần mã PIN.
+
+### 📱 Dùng trên điện thoại
+Máy tính vẫn là nơi chấm bài; điện thoại chỉ cần trình duyệt.
+1. Điện thoại kết nối **cùng mạng WiFi** với máy tính. Ở trường không có WiFi tốt: bật **hotspot trên điện thoại** và cho máy tính kết nối vào (không cần Internet).
+2. Trên máy tính bấm nút **"Điện thoại"** ở góc trên → quét **mã QR** bằng camera điện thoại.
+3. Nhập **mã PIN 6 số** hiển thị cạnh mã QR (cũng in trong cửa sổ đen khi khởi động).
+4. Bấm **"Chụp phiếu"** để chụp bằng camera sau, hoặc **"Chọn ảnh có sẵn"**. Chụp ngang hay dọc đều được.
+
+- Mã PIN lưu trong `app/data/access.json` (không đưa lên git). Bấm **"Đổi PIN"** để đăng xuất mọi điện thoại.
+- Nhập sai PIN 5 lần sẽ bị khoá tạm (60 giây, tăng dần).
+- Không nên chạy trên WiFi chung mà học sinh cũng dùng; hotspot riêng là an toàn nhất.
+
+**Cho phép điện thoại truy cập (mỗi máy tính làm một lần):**
+1. **Mở cổng 8000:** khi chạy `setup_env.bat`, chọn **C** ở câu hỏi "Mở cổng 8000 cho điện thoại?" rồi bấm **Có** ở hộp thoại quyền quản trị. Quy tắc chỉ mở cổng 8000 và chỉ cho mạng **Riêng tư**; mạng Công cộng vẫn bị chặn. Muốn bật sau thì chạy lại `setup_env.bat`.
+2. **Đặt mạng là Riêng tư (làm tay, một lần cho mỗi mạng):** *Cài đặt → Mạng & Internet → Wi-Fi → (tên mạng) → Loại hồ sơ mạng → Riêng tư.* Script **không tự làm** bước này: chỉ nên đặt Riêng tư cho **hotspot hoặc WiFi riêng** của giáo viên, **không** đặt cho WiFi chung của trường (học sinh cùng mạng sẽ thấy máy tính). Mỗi lần khởi động, `run_web.bat` sẽ nhắc nếu mạng đang là Công cộng.
+
+Lệnh tương đương (PowerShell quyền Admin) nếu muốn làm tay:
+```powershell
+New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+```
 
 ---
 

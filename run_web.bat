@@ -15,7 +15,7 @@ echo.
 :: 1. Môi trường đã sẵn sàng chưa? Nếu chưa (máy mới, thiếu thư viện) -> tự chạy setup_env.bat
 echo [1/3] Đang kiểm tra môi trường...
 if not exist "%VENV_PY%" goto :RUN_SETUP
-"%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL" >nul 2>&1
+"%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL, qrcode" >nul 2>&1
 if not errorlevel 1 goto :READY
 
 :RUN_SETUP
@@ -27,6 +27,9 @@ cd /d "%~dp0"
 
 :READY
 echo [OK] Môi trường đã sẵn sàng.
+
+:: Kiểm tra truy cập từ điện thoại: chỉ NHẮC (tường lửa, loại mạng), không thay đổi gì trên máy
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\phone_access.ps1" -Status
 
 :: 2. Giải phóng cổng 8000 nếu bản cũ của hệ thống vẫn đang chạy
 echo [2/3] Đang kiểm tra cổng %PORT%...

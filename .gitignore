@@ -75,11 +75,15 @@ tmp/
 runs/
 wandb/
 yolov8*.pt
-# Giữ lại file model chính của ứng dụng trong app/models/
-!app/models/yolov8_qm2025_markers.pt
+
 
 # ===============================
 # Dataset huấn luyện (Bỏ qua vì app đã có model hoàn thiện)
 # ===============================
 datasets/
 
+# ===============================
+# Mã PIN truy cập từ điện thoại (bí mật, mỗi máy một mã)
+# ===============================
+app/data/access.json
+app/data/access.json.tmp

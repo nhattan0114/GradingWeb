@@ -1,3 +1,13 @@
+// Điện thoại đăng nhập bằng PIN: nếu phiên hết hạn (PIN bị đổi) thì quay về trang đăng nhập
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+    const res = await _nativeFetch(...args);
+    if (res.status === 401 && !String(args[0]).startsWith("/api/auth/")) {
+        window.location.replace("/login.html");
+    }
+    return res;
+};
+
 // Trạng thái ứng dụng (Application State)
 let currentGrade = "Khối 10";
 let examConfig = null;
@@ -24,6 +34,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     await fetchConfig();
     await fetchResults();
     setupDropZone();
+    setupMobileCapture();
+    setupPhoneAccessButton();
 });
 
 // ==========================================
@@ -839,6 +851,94 @@ function setupDropZone() {
             uploadFiles(fileInput.files);
         }
     };
+}
+
+// Trên điện thoại (màn hình cảm ứng): thay vùng kéo-thả bằng nút "Chụp phiếu" mở thẳng camera sau
+function setupMobileCapture() {
+    const isTouch = window.matchMedia("(pointer: coarse)").matches;
+    if (!isTouch) return;
+    const row = document.getElementById("mobile-capture-row");
+    const dropZone = document.getElementById("drop-zone");
+    const cameraInput = document.getElementById("camera-input");
+    const fileInput = document.getElementById("file-input");
+    if (!row || !cameraInput) return;
+
+    row.classList.remove("hidden");
+    row.classList.add("grid");
+    dropZone.classList.add("hidden");
+
+    document.getElementById("camera-btn").onclick = () => cameraInput.click();
+    document.getElementById("gallery-btn").onclick = () => fileInput.click();
+    cameraInput.onchange = async () => {
+        if (cameraInput.files.length > 0) {
+            await uploadFiles(cameraInput.files);
+        }
+        cameraInput.value = ""; // cho phép chụp tiếp ảnh mới
+    };
+}
+
+// Nút "Điện thoại": chỉ hiện trên máy tính chạy hệ thống (máy khác bị máy chủ từ chối 403)
+async function setupPhoneAccessButton() {
+    try {
+        const res = await fetch("/api/access/info");
+        if (!res.ok) return;
+        const btn = document.getElementById("phone-access-btn");
+        btn.classList.remove("hidden");
+        btn.classList.add("flex");
+    } catch (e) { /* bỏ qua */ }
+}
+
+function renderPhoneQr(addr) {
+    const box = document.getElementById("phone-qr");
+    box.innerHTML = addr.qr_svg || '<span class="text-xs text-slate-400">Chưa cài thư viện qrcode</span>';
+    const svg = box.querySelector("svg");
+    if (svg) { svg.setAttribute("width", "100%"); svg.setAttribute("height", "100%"); }
+    document.getElementById("phone-url").textContent = addr.url;
+}
+
+async function openPhoneAccess() {
+    const res = await fetch("/api/access/info");
+    if (!res.ok) { showToast("Không lấy được thông tin truy cập.", "error"); return; }
+    const info = await res.json();
+    document.getElementById("phone-pin").textContent = info.pin;
+    const others = document.getElementById("phone-url-others");
+    others.innerHTML = "";
+    if (!info.addresses.length) {
+        document.getElementById("phone-qr").innerHTML = '<span class="text-xs text-red-600 p-4 text-center">Máy tính chưa kết nối mạng WiFi/LAN nào.</span>';
+        document.getElementById("phone-url").textContent = "";
+    } else {
+        renderPhoneQr(info.addresses[0]);
+        // Máy có nhiều mạng (WiFi, VPN...): cho chọn địa chỉ khác nếu điện thoại không vào được
+        if (info.addresses.length > 1) {
+            info.addresses.forEach((addr) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.className = "px-2 py-0.5 rounded-md border border-slate-300 text-[11px] text-slate-600 hover:bg-slate-100";
+                b.textContent = addr.url.replace("http://", "");
+                b.onclick = () => renderPhoneQr(addr);
+                others.appendChild(b);
+            });
+        }
+    }
+    const dlg = document.getElementById("phone-dialog");
+    if (!dlg.open) dlg.showModal();
+    lucide.createIcons();
+}
+
+async function regeneratePhonePin() {
+    const ok = await showConfirm({
+        title: "Đổi mã PIN?",
+        message: "Mọi điện thoại đang dùng sẽ bị đăng xuất và phải nhập PIN mới.",
+        confirmText: "Đổi PIN",
+    });
+    if (!ok) return;
+    const res = await fetch("/api/access/regenerate-pin", { method: "POST" });
+    if (res.ok) {
+        showToast("Đã đổi mã PIN.", "success");
+        await openPhoneAccess();
+    } else {
+        showToast("Không đổi được mã PIN.", "error");
+    }
 }
 
 async function uploadFiles(files) {
