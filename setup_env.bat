@@ -23,7 +23,7 @@ echo.
 :: 1. venv đã có và chạy được thì không cần Python hệ thống, sang bước cài thư viện
 ::    (venv hỏng, ví dụ thư mục chép từ máy khác, thì xoá và tạo lại)
 :: ---------------------------------------------------------------------
-echo [1/4] Đang kiểm tra môi trường ảo venv...
+echo [1/5] Đang kiểm tra môi trường ảo venv...
 if not exist "%VENV_PY%" goto :NEED_PYTHON
 "%VENV_PY%" -c "import sys" >nul 2>&1
 if not errorlevel 1 (
@@ -37,7 +37,7 @@ rmdir /s /q venv
 :: ---------------------------------------------------------------------
 :: 2. Tìm Python 3.10 - 3.14 (tự cài Python 3.12 nếu máy chưa có)
 :: ---------------------------------------------------------------------
-echo [2/4] Đang tìm Python 3.10 - 3.14 trên máy...
+echo [2/5] Đang tìm Python 3.10 - 3.14 trên máy...
 call :FIND_PYTHON
 if defined PY_SYS goto :HAVE_PYTHON
 
@@ -73,7 +73,7 @@ echo.
 :: ---------------------------------------------------------------------
 :: 3. Cài thư viện
 :: ---------------------------------------------------------------------
-echo [3/4] Đang cài đặt thư viện từ requirements.txt (lần đầu mất vài phút)...
+echo [3/5] Đang cài đặt thư viện từ requirements.txt (lần đầu mất vài phút)...
 "%VENV_PY%" -m pip install --upgrade pip --disable-pip-version-check -q
 "%VENV_PY%" -m pip install -r requirements.txt --disable-pip-version-check
 if errorlevel 1 goto :ERR_PIP
@@ -82,9 +82,48 @@ if errorlevel 1 goto :ERR_PIP
 :: 4. Kiểm tra lại
 :: ---------------------------------------------------------------------
 echo.
-echo [4/4] Đang kiểm tra thư viện...
+echo [4/5] Đang kiểm tra thư viện...
 "%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL, qrcode" >nul 2>&1
 if errorlevel 1 goto :ERR_PIP
+
+:: ---------------------------------------------------------------------
+:: 5. (Tuỳ chọn) Mở cổng 8000 trên tường lửa để điện thoại cùng mạng truy cập
+::    Luôn HỎI trước; chỉ mở cổng 8000, chỉ cho mạng Riêng tư; KHÔNG đổi loại mạng.
+:: ---------------------------------------------------------------------
+echo.
+echo [5/5] Truy cập từ điện thoại...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\phone_access.ps1" -Check
+if not errorlevel 1 goto :FW_ALREADY
+if defined GRADINGWEB_NO_PROMPT goto :FW_SKIP
+echo     Để chấm bằng điện thoại, cần mở cổng 8000 trên tường lửa Windows:
+echo       - chỉ mở cổng 8000, chỉ trên mạng Riêng tư - Private;
+echo       - mạng Công cộng - Public, ví dụ WiFi quán cà phê, vẫn bị chặn;
+echo       - điện thoại vẫn phải nhập mã PIN mới dùng được.
+echo     Windows sẽ hỏi quyền quản trị - bấm "Có".
+choice /c CK /n /t 60 /d K /m "    Mở cổng 8000 cho điện thoại? Bấm C = Có, K = Không: "
+if errorlevel 2 goto :FW_SKIP
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\phone_access.ps1" -Request
+if errorlevel 2 goto :FW_DECLINED
+if errorlevel 1 goto :FW_FAILED
+echo [OK] Đã mở cổng 8000 cho mạng Riêng tư.
+goto :FW_DONE
+
+:FW_ALREADY
+echo [OK] Cổng 8000 cho điện thoại đã được mở từ trước.
+goto :FW_DONE
+
+:FW_DECLINED
+echo [!] Chưa mở cổng vì không cấp quyền quản trị.
+goto :FW_SKIP
+
+:FW_FAILED
+echo [!] Không mở được cổng 8000 trên tường lửa.
+
+:FW_SKIP
+echo     Bỏ qua. Muốn dùng điện thoại sau này: chạy lại setup_env.bat và chọn C.
+
+:FW_DONE
+echo     Lưu ý: mạng WiFi phải ở chế độ Riêng tư. run_web.bat sẽ nhắc nếu mạng đang là Công cộng.
 
 echo.
 echo =====================================================================

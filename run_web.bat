@@ -28,6 +28,9 @@ cd /d "%~dp0"
 :READY
 echo [OK] Môi trường đã sẵn sàng.
 
+:: Kiểm tra truy cập từ điện thoại: chỉ NHẮC (tường lửa, loại mạng), không thay đổi gì trên máy
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\phone_access.ps1" -Status
+
 :: 2. Giải phóng cổng 8000 nếu bản cũ của hệ thống vẫn đang chạy
 echo [2/3] Đang kiểm tra cổng %PORT%...
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr /r /c:":%PORT% .*LISTENING"') do (

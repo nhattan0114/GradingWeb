@@ -65,6 +65,7 @@ GradingWeb/
 │       ├── index.html               # Giao diện người dùng web
 │       └── app.js                   # Logic xử lý giao diện phía client
 ├── samples/                         # Ảnh bài thi mẫu thực tế kiểm thử
+├── tools/phone_access.ps1           # Kiểm tra / mở cổng 8000 cho điện thoại (setup_env, run_web gọi)
 ├── requirements.txt                 # Danh sách thư viện phụ thuộc
 ├── run_server.py                    # Script chạy FastAPI server
 ├── run_web.bat                      # Phím tắt chạy nhanh trên Windows
@@ -156,11 +157,13 @@ Máy tính vẫn là nơi chấm bài; điện thoại chỉ cần trình duyệ
 - Nhập sai PIN 5 lần sẽ bị khoá tạm (60 giây, tăng dần).
 - Không nên chạy trên WiFi chung mà học sinh cũng dùng; hotspot riêng là an toàn nhất.
 
-**Điện thoại không mở được trang?** Thường do tường lửa Windows chặn khi mạng WiFi được xếp loại *Public*.
-Mở PowerShell bằng quyền Admin trên máy tính, chạy một lần:
+**Cho phép điện thoại truy cập (mỗi máy tính làm một lần):**
+1. **Mở cổng 8000:** khi chạy `setup_env.bat`, chọn **C** ở câu hỏi "Mở cổng 8000 cho điện thoại?" rồi bấm **Có** ở hộp thoại quyền quản trị. Quy tắc chỉ mở cổng 8000 và chỉ cho mạng **Riêng tư**; mạng Công cộng vẫn bị chặn. Muốn bật sau thì chạy lại `setup_env.bat`.
+2. **Đặt mạng là Riêng tư (làm tay, một lần cho mỗi mạng):** *Cài đặt → Mạng & Internet → Wi-Fi → (tên mạng) → Loại hồ sơ mạng → Riêng tư.* Script **không tự làm** bước này: chỉ nên đặt Riêng tư cho **hotspot hoặc WiFi riêng** của giáo viên, **không** đặt cho WiFi chung của trường (học sinh cùng mạng sẽ thấy máy tính). Mỗi lần khởi động, `run_web.bat` sẽ nhắc nếu mạng đang là Công cộng.
+
+Lệnh tương đương (PowerShell quyền Admin) nếu muốn làm tay:
 ```powershell
-Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private
-New-NetFirewallRule -DisplayName "GradingWeb (cổng 8000)" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
 ```
 
 ---
