@@ -46,6 +46,22 @@ if ($Request) {
     if (Test-Rule) { exit 0 } else { exit 1 }
 }
 
+function Get-WifiSsid([string]$Alias) {
+    # Tên WiFi thật (SSID) như trên thanh tác vụ. Tên hồ sơ mạng của Windows có thể khác
+    # (ví dụ 'WIFI 6 new_5G 3' cho WiFi 'WIFI 6 new'). Khoá 'SSID' của netsh không bị dịch theo ngôn ngữ.
+    $lines = netsh wlan show interfaces 2>$null
+    if (-not $lines) { return $null }
+    $current = $null; $byAlias = $null
+    foreach ($line in $lines) {
+        if ($line -match '^\s+\S+\s*:\s(.+)$' -and $line -match [regex]::Escape($Alias) + '\s*$') { $current = $Alias }
+        if ($line -match '^\s+SSID\s+:\s(.+)$') {
+            if ($current -eq $Alias -and -not $byAlias) { $byAlias = $Matches[1].Trim() }
+        }
+    }
+    # Chỉ trả SSID của đúng card mạng đang dùng (cắm dây Ethernet thì không lấy nhầm tên WiFi)
+    return $byAlias
+}
+
 if ($Status) {
     $ErrorActionPreference = 'SilentlyContinue'
     # Mạng đang dùng chính = mạng của tuyến mặc định có metric nhỏ nhất (kể cả hotspot không có Internet)
@@ -58,20 +74,23 @@ if ($Status) {
         Write-Output '    [i] Máy tính chưa kết nối mạng nào: điện thoại chưa truy cập được.'
         exit 0
     }
-    $name = $prof.Name
+    $ssid = Get-WifiSsid $prof.InterfaceAlias
+    $shown = if ($ssid) { $ssid } else { $prof.Name }
+    $label = "'$shown'"
+    if ($ssid -and $prof.Name -ne $ssid) { $label = "'$ssid' (Windows lưu hồ sơ mạng tên '$($prof.Name)')" }
     if (-not (Test-Rule)) {
         Write-Output '    [i] Điện thoại: chưa mở cổng 8000 trên tường lửa.'
         Write-Output '        Muốn chấm bằng điện thoại: chạy setup_env.bat và chọn C.'
     }
     if ($prof.NetworkCategory -eq 'Public') {
-        Write-Output "    [!] Mạng '$name' đang là Công cộng (Public): điện thoại sẽ KHÔNG vào được."
+        Write-Output "    [!] Mạng $label đang là Công cộng (Public): điện thoại sẽ KHÔNG vào được."
         Write-Output '        Nếu đây là hotspot hoặc WiFi riêng của thầy/cô: Cài đặt > Mạng & Internet >'
-        Write-Output "        (mạng '$name') > Loại hồ sơ mạng > Riêng tư."
+        Write-Output "        Wi-Fi > '$shown' > Loại hồ sơ mạng > Riêng tư."
         Write-Output '        KHÔNG làm việc này với WiFi chung của trường (học sinh cùng mạng sẽ thấy máy tính).'
     } elseif ($prof.NetworkCategory -eq 'DomainAuthenticated') {
-        Write-Output "    [i] Mạng '$name' là mạng cơ quan (Domain): cổng 8000 chỉ mở cho mạng Riêng tư."
+        Write-Output "    [i] Mạng $label là mạng cơ quan (Domain): cổng 8000 chỉ mở cho mạng Riêng tư."
     } elseif (Test-Rule) {
-        Write-Output "    [OK] Điện thoại cùng mạng '$name' có thể truy cập (cần mã PIN)."
+        Write-Output "    [OK] Điện thoại cùng mạng $label có thể truy cập (cần mã PIN)."
     }
     exit 0
 }
