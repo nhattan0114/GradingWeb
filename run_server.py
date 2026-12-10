@@ -9,16 +9,6 @@ import sys
 import uvicorn
 import socket
 
-# Tự động nạp thư viện DLL cho PyTorch trên Windows nếu có
-if sys.platform == "win32":
-    for p in sys.path:
-        torch_lib = os.path.join(p, "torch", "lib")
-        if os.path.isdir(torch_lib):
-            try:
-                os.add_dll_directory(torch_lib)
-            except Exception:
-                pass
-
 def get_local_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

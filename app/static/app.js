@@ -8,6 +8,15 @@ let gradedResults = [];
 let chartInstance = null;
 let currentModalResultId = null;
 
+function escapeHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 // Khởi chạy khi load trang
 document.addEventListener("DOMContentLoaded", async () => {
     setupCustomDialogEvents();
@@ -342,14 +351,27 @@ function applyConfigToUI(cfg) {
     if (exam) exam.value = cfg.exam_name || "";
     if (year) year.value = cfg.academic_year || "";
 
+    const p1NumEl = document.getElementById("cfg-p1-num");
+    const p1ScoreEl = document.getElementById("cfg-p1-score");
+    const p2NumEl = document.getElementById("cfg-p2-num");
+    const p2ScoreEl = document.getElementById("cfg-p2-score");
+    const p3NumEl = document.getElementById("cfg-p3-num");
+    const p3ScoreEl = document.getElementById("cfg-p3-score");
+    if (p1NumEl) p1NumEl.value = cfg.part1_num_questions ?? 12;
+    if (p1ScoreEl) p1ScoreEl.value = cfg.part1_max_score ?? 3.0;
+    if (p2NumEl) p2NumEl.value = cfg.part2_num_questions ?? 2;
+    if (p2ScoreEl) p2ScoreEl.value = cfg.part2_max_score ?? 2.0;
+    if (p3NumEl) p3NumEl.value = cfg.part3_num_questions ?? 4;
+    if (p3ScoreEl) p3ScoreEl.value = cfg.part3_max_score ?? 2.0;
+
     if (document.getElementById("p1-header-title")) {
-        document.getElementById("p1-header-title").innerHTML = `<i data-lucide="list-checks" class="w-4 h-4"></i> Phần I: Trắc Nghiệm (${cfg.part1_num_questions} câu - ${(cfg.part1_max_score || 3.0).toFixed(1)}đ)`;
+        document.getElementById("p1-header-title").innerHTML = `<i data-lucide="list-checks" class="w-4 h-4"></i> Phần I: Trắc Nghiệm (${cfg.part1_num_questions ?? 12} câu - ${(cfg.part1_max_score ?? 3.0).toFixed(1)}đ)`;
     }
     if (document.getElementById("p2-header-title")) {
-        document.getElementById("p2-header-title").innerHTML = `<i data-lucide="help-circle" class="w-4 h-4"></i> Phần II: Đúng / Sai (${cfg.part2_num_questions} câu - ${(cfg.part2_max_score || 2.0).toFixed(1)}đ)`;
+        document.getElementById("p2-header-title").innerHTML = `<i data-lucide="help-circle" class="w-4 h-4"></i> Phần II: Đúng / Sai (${cfg.part2_num_questions ?? 2} câu - ${(cfg.part2_max_score ?? 2.0).toFixed(1)}đ)`;
     }
     if (document.getElementById("p3-header-title")) {
-        document.getElementById("p3-header-title").innerHTML = `<i data-lucide="hash" class="w-4 h-4"></i> Phần III: Trả Lời Ngắn (${cfg.part3_num_questions} câu - ${(cfg.part3_max_score || 2.0).toFixed(1)}đ)`;
+        document.getElementById("p3-header-title").innerHTML = `<i data-lucide="hash" class="w-4 h-4"></i> Phần III: Trả Lời Ngắn (${cfg.part3_num_questions ?? 4} câu - ${(cfg.part3_max_score ?? 2.0).toFixed(1)}đ)`;
     }
 
     const availableCodes = Object.keys(cfg.keys || {}).sort();
@@ -745,7 +767,27 @@ function setPart3Key(qStr, val) {
     examConfig.keys[selectedExamCode].part3[qStr] = val.trim();
 }
 
+function onStructureConfigChange() {
+    if (!examConfig) return;
+    const clampInt = (id, min, max, fallback) => {
+        const v = parseInt(document.getElementById(id)?.value, 10);
+        return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+    };
+    const clampFloat = (id, min, max, fallback) => {
+        const v = parseFloat(document.getElementById(id)?.value);
+        return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+    };
+    examConfig.part1_num_questions = clampInt("cfg-p1-num", 0, 40, examConfig.part1_num_questions ?? 12);
+    examConfig.part1_max_score = clampFloat("cfg-p1-score", 0, 10, examConfig.part1_max_score ?? 3.0);
+    examConfig.part2_num_questions = clampInt("cfg-p2-num", 0, 8, examConfig.part2_num_questions ?? 2);
+    examConfig.part2_max_score = clampFloat("cfg-p2-score", 0, 10, examConfig.part2_max_score ?? 2.0);
+    examConfig.part3_num_questions = clampInt("cfg-p3-num", 0, 6, examConfig.part3_num_questions ?? 4);
+    examConfig.part3_max_score = clampFloat("cfg-p3-score", 0, 10, examConfig.part3_max_score ?? 2.0);
+    applyConfigToUI(examConfig);
+}
+
 async function saveExamConfig() {
+    onStructureConfigChange();
     examConfig.grade_level = currentGrade;
     examConfig.subject_name = document.getElementById("cfg-subject").value;
     examConfig.exam_name = document.getElementById("cfg-exam").value;
@@ -1019,14 +1061,19 @@ function renderResultsTable() {
         const isCornerError = r.exam_code === "LỖI_4_GÓC";
         const isUnknownCode = isCornerError || !validCodes.includes(r.exam_code);
         const hasIssues = r.flagged_issues && r.flagged_issues.length > 0;
+        const markerDiag = (r.raw_answers && r.raw_answers.marker_detector) || null;
+        const isOpenCVFallback = markerDiag && markerDiag.method === "opencv_fallback";
 
         let statusBadge = "";
         if (isCornerError) {
-            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800" title="Không quét được 4 góc định vị. Yêu cầu chụp lại">Lỗi 4 góc (Chụp lại)</span>`;
+            const badgeTxt = (markerDiag && markerDiag.quality_ok === false) ? "Ảnh nắn lỗi (Chụp lại)" : "Lỗi 4 góc (Chụp lại)";
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800" title="${escapeHtml((r.flagged_issues || []).join(' | '))}">${badgeTxt}</span>`;
         } else if (isUnknownCode) {
             statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800" title="Mã đề không hợp lệ. Cần đổi lại mã đề đúng">Sai mã đề</span>`;
+        } else if (isOpenCVFallback) {
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-200" title="${escapeHtml((r.flagged_issues || []).join(' | '))}">OpenCV dự phòng</span>`;
         } else if (hasIssues) {
-            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800" title="${r.flagged_issues.join('; ')}">Cần xem lại</span>`;
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800" title="${escapeHtml(r.flagged_issues.join('; '))}">Cần xem lại</span>`;
         } else {
             statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Hợp lệ</span>`;
         }
@@ -1233,23 +1280,35 @@ function openInspectorModal(resultId) {
     // Danh sách lỗi/cảnh báo
     const issuesContainer = document.getElementById("modal-issues");
     issuesContainer.innerHTML = "";
+    const markerDiag = (r.raw_answers && r.raw_answers.marker_detector) || null;
 
-    // Nếu bài bị lỗi 4 góc hoặc Sai Mã Đề -> Hiển thị hộp thông báo/xử lý tương ứng
-    if (r.exam_code === "LỖI_4_GÓC") {
+    // Nếu bài bị lỗi 4 góc hoặc Sai Mã Đề -> Hiển thị hộp xử lý gọn, không lặp lại thông báo
+    const isQualityFail = r.exam_code === "LỖI_4_GÓC" && markerDiag && markerDiag.quality_ok === false;
+    if (isQualityFail) {
         const fixBlock = document.createElement("div");
-        fixBlock.className = "p-3 bg-red-50 border border-red-300 rounded-xl text-xs space-y-2 text-red-950";
+        fixBlock.className = "p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-1.5 text-red-950";
         fixBlock.innerHTML = `
             <div class="font-bold flex items-center gap-1.5 text-red-700 text-sm">
                 <i data-lucide="alert-octagon" class="w-4 h-4 text-red-600"></i>
-                Không nhận diện được đủ 4 ô vuông đen góc định vị!
+                Ảnh nắn không đáng tin cậy (chưa chấm)
             </div>
-            <p class="text-slate-700 leading-relaxed">
-                Hệ thống chỉ nắn phẳng hình học và chấm điểm chính xác khi nhìn thấy trọn vẹn <b>4 ô vuông đen</b> ở 4 góc của phiếu thi QM 2025 (ảnh hiện tại bị cắt góc, ngón tay che hoặc quá mờ).
-            </p>
-            <div class="p-2 bg-red-100/70 border border-red-200 rounded-lg text-red-800 font-semibold flex items-center gap-2">
-                <i data-lucide="camera" class="w-4 h-4 flex-shrink-0 text-red-600"></i>
-                <span><b>👉 Yêu cầu:</b> Vui lòng chụp lại ảnh bài thi bao quát, thẳng góc từ trên xuống và lấy đủ 4 ô vuông đen ở 4 góc bài thi.</span>
+            <div><b>Nguyên nhân:</b> ${escapeHtml(markerDiag.quality_reason_detail || "Không xác định")}</div>
+            <div class="text-red-800"><b>Cách xử lý:</b> Chụp lại thẳng từ trên xuống, đúng chiều phiếu (khung SBD/Mã đề ở góc trên bên phải), đủ sáng, không rung, thấy rõ toàn bộ phiếu.</div>
+        `;
+        issuesContainer.appendChild(fixBlock);
+    } else if (r.exam_code === "LỖI_4_GÓC") {
+        const fixBlock = document.createElement("div");
+        fixBlock.className = "p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-1.5 text-red-950";
+        // grid.reason: bản mới (khớp lưới mốc); yolo_reason_detail: bài chấm cũ đã lưu trước khi bỏ YOLO
+        const gridErr = markerDiag?.grid?.reason || markerDiag?.yolo_reason_detail || "Không khớp được lưới mốc";
+        const cvErr = markerDiag?.opencv_reason_detail || "Không tìm thấy 4 góc hợp lệ";
+        fixBlock.innerHTML = `
+            <div class="font-bold flex items-center gap-1.5 text-red-700 text-sm">
+                <i data-lucide="alert-octagon" class="w-4 h-4 text-red-600"></i>
+                Chưa đủ 4 góc định vị
             </div>
+            <div><b>Nguyên nhân:</b> Lưới mốc (${escapeHtml(gridErr)}) · OpenCV (${escapeHtml(cvErr)})</div>
+            <div class="text-red-800"><b>Cách xử lý:</b> Chụp thẳng từ trên xuống, thấy rõ cả 4 ô vuông đen ở 4 góc phiếu.</div>
         `;
         issuesContainer.appendChild(fixBlock);
     } else if (isUnknownCode) {
@@ -1258,26 +1317,51 @@ function openInspectorModal(resultId) {
         fixBlock.innerHTML = `
             <div class="font-bold flex items-center gap-1.5 text-red-700">
                 <i data-lucide="alert-octagon" class="w-4 h-4 text-red-600"></i>
-                Mã đề '${r.exam_code || "Trống"}' không hợp lệ hoặc chưa có đáp án!
+                Mã đề '${escapeHtml(r.exam_code || "Trống")}' chưa có đáp án
             </div>
-            <p class="text-slate-600">Học sinh đã tô nhầm hoặc sai lệch mã đề. Thầy/Cô chọn mã đề đúng để hệ thống chấm lại ngay:</p>
             <div class="flex items-center gap-2">
                 <select id="modal-select-correct-code" class="px-2.5 py-1 bg-white border border-red-300 rounded-lg font-bold text-slate-800 text-xs">
-                    ${validCodes.map(c => `<option value="${c}">Chấm theo Mã đề ${c}</option>`).join('')}
+                    ${validCodes.map(c => {
+                        const sug = r.raw_answers && r.raw_answers.suggested_code === c;
+                        return `<option value="${escapeHtml(c)}"${sug ? " selected" : ""}>Mã đề ${escapeHtml(c)}${sug ? " (gợi ý)" : ""}</option>`;
+                    }).join('')}
                 </select>
                 <button type="button" onclick="regradeFromModal()" class="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition flex items-center gap-1">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Chấm Lại Ngay
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Chấm Lại
                 </button>
             </div>
         `;
         issuesContainer.appendChild(fixBlock);
     }
 
+    if (markerDiag && markerDiag.method === "opencv_fallback") {
+        const fbBlock = document.createElement("div");
+        fbBlock.className = "p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs space-y-1 text-sky-950";
+        const reasonTxt = markerDiag.grid?.reason
+            ? `Không khớp được lưới mốc: ${markerDiag.grid.reason}`
+            : (markerDiag.yolo_reason_detail || "Không khớp được lưới mốc");
+        fbBlock.innerHTML = `
+            <div class="font-bold flex items-center gap-1.5 text-sky-800">
+                <i data-lucide="cpu" class="w-4 h-4 text-sky-600"></i>
+                Định vị dự phòng (OpenCV)
+            </div>
+            <div><b>Nguyên nhân:</b> ${escapeHtml(reasonTxt)}</div>
+            <div><b>Xử lý:</b> OpenCV đã bù góc &amp; căn chỉnh ${escapeHtml(markerDiag.tps_anchors ?? 0)} mốc nội bộ.</div>
+        `;
+        issuesContainer.appendChild(fbBlock);
+    }
+
     if (r.flagged_issues && r.flagged_issues.length > 0) {
         r.flagged_issues.forEach(issue => {
+            // Tránh lặp lại các thông báo đã hiển thị trong card chuyên biệt phía trên
+            if (r.exam_code === "LỖI_4_GÓC" && (issue.startsWith("YOLOv8") || issue.startsWith("OpenCV") || issue.startsWith("Lưới mốc"))) return;
+            if (isQualityFail && (issue.startsWith("Kiểm định:") || issue.startsWith("Định vị góc bằng:"))) return;
+            if (isUnknownCode && issue.startsWith("Sai mã đề:")) return;
+            if (markerDiag?.method === "opencv_fallback" && issue.startsWith("Định vị OpenCV dự phòng")) return;
+
             const div = document.createElement("div");
             div.className = "text-xs px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg flex items-center gap-1.5";
-            div.innerHTML = `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-600 flex-shrink-0"></i> <span>${issue}</span>`;
+            div.innerHTML = `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-600 flex-shrink-0"></i> <span>${escapeHtml(issue)}</span>`;
             issuesContainer.appendChild(div);
         });
     }
@@ -1523,7 +1607,7 @@ function renderStatistics() {
     if (summaryLabelEl) summaryLabelEl.innerText = filterText;
 
     // Điểm tối đa thực tế của định dạng đề thi (3.0 + 2.0 + 2.0 = 7.0 hoặc 10.0)
-    const maxPossibleScore = (examConfig?.part1_max_score || 3.0) + (examConfig?.part2_max_score || 2.0) + (examConfig?.part3_max_score || 2.0);
+    const maxPossibleScore = (examConfig?.part1_max_score ?? 3.0) + (examConfig?.part2_max_score ?? 2.0) + (examConfig?.part3_max_score ?? 2.0);
     const passThreshold = maxPossibleScore * 0.5;
 
     // Tính toán chỉ số thống kê (Bảng chuẩn như ảnh)

@@ -40,7 +40,7 @@ if not exist "venv\Scripts\python.exe" (
 :CHECK_MODULES
 :: 3. Kiểm tra các thư viện bắt buộc
 echo [2/4] Đang kiểm tra các thư viện phụ thuộc...
-"%PY_EXEC%" -c "import fastapi, uvicorn, cv2, ultralytics, openpyxl, pydantic, PIL" >nul 2>&1
+"%PY_EXEC%" -c "import fastapi, uvicorn, cv2, openpyxl, pydantic, PIL" >nul 2>&1
 if %errorlevel% equ 0 (
     echo [OK] Tất cả các thư viện đã sẵn sàng.
     goto :START_SERVER
