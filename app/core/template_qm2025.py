@@ -103,21 +103,18 @@ class QM2025Layout:
         Trả về {(q_str, sub_q, choice): (cx, cy)}
         """
         # Toạ độ (cx_d, cx_s) cho mỗi câu trong block:
-        # Block 1: Câu 1 (264, 341), Câu 2 (407, 472)
-        # Block 2: Câu 3 (578, 655), Câu 4 (721, 786)
-        # Block 3: Câu 5 (891, 968), Câu 6 (1034, 1099)
-        # Block 4: Câu 7 (1204, 1281), Câu 8 (1347, 1412)
+        # Khớp thẳng hàng với các cột A, B, C, D của Phần I
         q_cols = {
-            1: (264, 341),
-            2: (407, 472),
-            3: (578, 655),
+            1: (279, 345),
+            2: (411, 476),
+            3: (592, 657),
             4: (721, 786),
-            5: (891, 968),
-            6: (1034, 1099),
-            7: (1204, 1281),
-            8: (1347, 1412)
+            5: (900, 965),
+            6: (1029, 1094),
+            7: (1209, 1275),
+            8: (1339, 1404)
         }
-        rows_y = [1509, 1537, 1565, 1590] # a, b, c, d
+        rows_y = [1507, 1535, 1562, 1589] # a, b, c, d
         subs = ['a', 'b', 'c', 'd']
 
         bubbles = {}
@@ -135,18 +132,19 @@ class QM2025Layout:
         """
         Phần III: Gồm 6 cột câu hỏi (Câu 1 đến Câu 6):
         Mỗi câu có 4 cột ký tự:
-          - Cột 0: có dấu âm (-) và các số 0-9
-          - Cột 1: có dấu phẩy (,) và các số 0-9
-          - Cột 2: các số 0-9
+          - Cột 0: có dấu âm (-) ở hàng trên cùng và các số 0-9
+          - Cột 1: có dấu phẩy (,) ở hàng thứ hai và các số 0-9
+          - Cột 2: có dấu phẩy (,) ở hàng thứ hai và các số 0-9
           - Cột 3: các số 0-9
         Trả về {(q_str, col_idx, char): (cx, cy)}
         """
         q_base_x = [276, 484, 692, 900, 1108, 1316] # 6 câu
         col_step = 30.0
 
-        sign_y = 1787.0
-        y_0 = 1815.0
-        y_step = 27.6
+        minus_y = 1754.0
+        comma_y = 1782.0
+        y_0 = 1809.5
+        y_step = 27.67
 
         bubbles = {}
         for q in range(1, min(7, num_questions + 1)):
@@ -156,16 +154,16 @@ class QM2025Layout:
             for c_idx in range(4):
                 col_cx = int(base_x + c_idx * col_step)
 
-                # Dấu âm (-) ở cột 0
+                # Dấu âm (-) ở cột 0 (hàng 1)
                 if c_idx == 0:
-                    bubbles[(q_str, c_idx, '-')] = (col_cx, int(sign_y))
-                # Dấu phẩy (,) ở cột 1
-                elif c_idx == 1:
-                    bubbles[(q_str, c_idx, ',')] = (col_cx, int(sign_y))
+                    bubbles[(q_str, c_idx, '-')] = (col_cx, int(minus_y))
+                # Dấu phẩy (,) ở cả cột 1 và cột 2 (hàng 2)
+                elif c_idx in (1, 2):
+                    bubbles[(q_str, c_idx, ',')] = (col_cx, int(comma_y))
 
                 # Chữ số 0..9 ở cả 4 cột
                 for d in range(10):
-                    cy = int(y_0 + d * y_step)
+                    cy = int(round(y_0 + d * y_step))
                     bubbles[(q_str, c_idx, str(d))] = (col_cx, cy)
 
         return bubbles

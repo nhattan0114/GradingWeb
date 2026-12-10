@@ -26,6 +26,7 @@ import json
 import io
 import csv
 import re
+import base64
 import unicodedata
 from typing import List, Optional, Dict, Union, Any
 import openpyxl
@@ -67,7 +68,9 @@ async def add_no_cache_header(request, call_next):
     return response
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+WARPED_DIR = os.path.join(DATA_DIR, "warped")
 os.makedirs(DATA_DIR, exist_ok=True)
+os.makedirs(WARPED_DIR, exist_ok=True)
 
 pipeline = OMRGradingPipeline()
 
@@ -442,6 +445,12 @@ def delete_single_result(result_id: str):
     global graded_records
     if result_id in graded_records:
         del graded_records[result_id]
+        warped_path = os.path.join(WARPED_DIR, f"{result_id}.jpg")
+        if os.path.exists(warped_path):
+            try:
+                os.remove(warped_path)
+            except OSError:
+                pass
         save_data_to_disk()
         return {"status": "success", "message": f"Đã xóa bài thi {result_id}"}
     raise HTTPException(status_code=404, detail="Không tìm thấy bài thi cần xóa")
@@ -468,6 +477,16 @@ def regrade_student_result(result_id: str, new_exam_code: str = Form(...), grade
     p1 = raw.get("p1", {})
     p2 = raw.get("p2", {})
     p3 = raw.get("p3", {})
+    # Giữ lại cờ từng câu (tô đúp, vết tẩy, SBD...) đã phát hiện lúc chấm lần đầu
+    regrade_flags = dict(raw.get("flags") or {})
+    regrade_flags["CHẤM_LẠI"] = f"Đã chuyển sang mã đề {target_code}"
+    md = raw.get("marker_detector") or {}
+    if md.get("method") == "opencv_fallback":
+        missing = md.get("yolo_missing_corners") or []
+        miss_txt = f"thiếu {', '.join(missing)}" if missing else md.get("yolo_reason_detail", "")
+        regrade_flags["MARKER_FALLBACK"] = (
+            f"Định vị OpenCV dự phòng (YOLOv8 {miss_txt}; căn chỉnh {md.get('tps_anchors', 0)} mốc)"
+        )
 
     regraded = grade_student_exam(
         student_id=r.id,
@@ -477,9 +496,10 @@ def regrade_student_result(result_id: str, new_exam_code: str = Form(...), grade
         detected_p1=p1,
         detected_p2=p2,
         detected_p3=p3,
-        flags={"CHẤM_LẠI": f"Đã đối soát và chuyển sang Mã đề {target_code} ({g_name})"},
+        flags=regrade_flags,
         config=active_cfg,
-        annotated_image_url=r.annotated_image_url
+        annotated_image_url=r.annotated_image_url,
+        invalid_answers=raw.get("invalid"),
     )
     regraded.grade_level = g_name
     regraded.name_thumb = r.name_thumb
@@ -489,6 +509,16 @@ def regrade_student_result(result_id: str, new_exam_code: str = Form(...), grade
     regraded.student_class = r.student_class
     regraded.raw_answers = raw
     regraded.raw_answers["corrected_code"] = target_code
+
+    warped_path = os.path.join(WARPED_DIR, f"{result_id}.jpg")
+    if os.path.exists(warped_path):
+        warped_img = cv2.imread(warped_path)
+        if warped_img is not None:
+            ann_img = pipeline.annotator.annotate(warped_img, regraded, active_cfg.keys.get(target_code))
+            preview_h = int(ann_img.shape[0] * (1100.0 / ann_img.shape[1]))
+            preview_img = cv2.resize(ann_img, (1100, preview_h), interpolation=cv2.INTER_AREA)
+            _, buf = cv2.imencode(".jpg", preview_img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            regraded.annotated_image_url = f"data:image/jpeg;base64,{base64.b64encode(buf).decode('utf-8')}"
 
     graded_records[result_id] = regraded
     save_data_to_disk()
@@ -517,7 +547,8 @@ async def upload_and_grade(
                 file_name=f.filename,
                 config=active_cfg,
                 student_id=file_id,
-                force_exam_code=force_exam_code
+                force_exam_code=force_exam_code,
+                warped_save_path=os.path.join(WARPED_DIR, f"{file_id}.jpg")
             )
             res.grade_level = active_cfg.grade_level
             graded_records[res.id] = res
@@ -568,6 +599,12 @@ def clear_all_results(
     for k in to_delete:
         if k in graded_records:
             del graded_records[k]
+        warped_path = os.path.join(WARPED_DIR, f"{k}.jpg")
+        if os.path.exists(warped_path):
+            try:
+                os.remove(warped_path)
+            except OSError:
+                pass
 
     save_data_to_disk()
     return {
