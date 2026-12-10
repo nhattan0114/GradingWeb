@@ -23,16 +23,17 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 import cv2
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Form, Query, HTTPException, Body
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, UploadFile, File, Form, Query, HTTPException, Body, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.core.models import ExamConfig, ExamKey, StudentGradedResult
 from app.core.pipeline import OMRGradingPipeline
 from app.core.scorer import grade_student_exam
 from app.core.template_qm2025 import generate_blank_qm2025_sheet
+from app.api import access as access_mod
+from app.api.access import AccessManager, qr_svg
 
 app = FastAPI(
     title="Chấm Thi Trắc Nghiệm THPT - Chuẩn QM 2025",
@@ -40,13 +41,29 @@ app = FastAPI(
     version="2.1.0"
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Không bật CORS: giao diện web được phục vụ cùng địa chỉ với API. CORS "*" kèm cookie đăng nhập
+# sẽ cho phép trang web lạ gọi API thay giáo viên.
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+access = AccessManager(DATA_DIR, port=int(os.environ.get("GRADINGWEB_PORT", "8000")))
+print(f"[TRUY CẬP] Mã PIN cho điện thoại: {access.pin}  (máy tính này không cần PIN)")
+
+
+@app.middleware("http")
+async def require_pin_for_remote(request: Request, call_next):
+    """Thiết bị khác (điện thoại) phải đăng nhập bằng PIN; máy tính chạy hệ thống thì không."""
+    client_ip = request.client.host if request.client else None
+    path = request.url.path
+    if (
+        access.is_local(client_ip)
+        or path in access_mod.PUBLIC_PATHS
+        or access.is_valid_token(request.cookies.get(access_mod.COOKIE_NAME))
+    ):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Cần đăng nhập bằng mã PIN"}, status_code=401)
+    return RedirectResponse(url="/login.html", status_code=303)
 
 @app.middleware("http")
 async def add_no_cache_header(request, call_next):
@@ -57,9 +74,7 @@ async def add_no_cache_header(request, call_next):
     response.headers["Expires"] = "0"
     return response
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 WARPED_DIR = os.path.join(DATA_DIR, "warped")
-os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(WARPED_DIR, exist_ok=True)
 
 pipeline = OMRGradingPipeline()
@@ -602,6 +617,57 @@ def clear_all_results(
         "message": f"Đã xóa {len(to_delete)} bài thi phù hợp bộ lọc.",
         "deleted_count": len(to_delete)
     }
+
+# =============================================================================
+# TRUY CẬP TỪ ĐIỆN THOẠI: ĐĂNG NHẬP PIN, ĐỊA CHỈ MẠNG, MÃ QR
+# =============================================================================
+class PinLogin(BaseModel):
+    pin: str
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: PinLogin, request: Request):
+    client_ip = request.client.host if request.client else "?"
+    ok, msg, wait = access.check_pin(client_ip, body.pin)
+    if not ok:
+        return JSONResponse({"detail": msg, "retry_after": wait}, status_code=429 if wait else 401)
+    resp = JSONResponse({"status": "success"})
+    resp.set_cookie(
+        access_mod.COOKIE_NAME, access.session_token(),
+        max_age=access_mod.COOKIE_MAX_AGE, httponly=True, samesite="lax",
+    )
+    return resp
+
+
+@app.post("/api/auth/logout")
+async def auth_logout():
+    resp = JSONResponse({"status": "success"})
+    resp.delete_cookie(access_mod.COOKIE_NAME)
+    return resp
+
+
+def _require_local(request: Request):
+    client_ip = request.client.host if request.client else None
+    if not access.is_local(client_ip):
+        raise HTTPException(status_code=403, detail="Chỉ xem được trên máy tính chạy hệ thống")
+
+
+@app.get("/api/access/info")
+async def access_info(request: Request):
+    """Địa chỉ + mã QR + PIN để mở trên điện thoại. Chỉ máy tính chạy hệ thống mới xem được PIN."""
+    _require_local(request)
+    urls = access.phone_urls()
+    return {
+        "pin": access.pin,
+        "addresses": [{"url": u, "qr_svg": qr_svg(u)} for u in urls],
+    }
+
+
+@app.post("/api/access/regenerate-pin")
+async def access_regenerate_pin(request: Request):
+    _require_local(request)
+    return {"pin": access.regenerate()}
+
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 if os.path.exists(STATIC_DIR):

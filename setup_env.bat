@@ -83,7 +83,7 @@ if errorlevel 1 goto :ERR_PIP
 :: ---------------------------------------------------------------------
 echo.
 echo [4/4] Đang kiểm tra thư viện...
-"%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL" >nul 2>&1
+"%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL, qrcode" >nul 2>&1
 if errorlevel 1 goto :ERR_PIP
 
 echo.

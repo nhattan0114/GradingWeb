@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng nhập - Chấm Thi Trắc Nghiệm</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #0b3d91, #1e56b8); padding: 16px;
+        }
+        .card {
+            background: #fff; border-radius: 20px; padding: 28px 24px; width: 100%; max-width: 360px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, .25); text-align: center;
+        }
+        h1 { font-size: 18px; margin: 0 0 6px; color: #0f172a; }
+        p { font-size: 13px; color: #64748b; margin: 0 0 20px; line-height: 1.5; }
+        input {
+            width: 100%; font-size: 30px; letter-spacing: 10px; text-align: center; padding: 12px;
+            border: 2px solid #cbd5e1; border-radius: 14px; outline: none; font-weight: 700; color: #0f172a;
+        }
+        input:focus { border-color: #1e56b8; }
+        button {
+            margin-top: 16px; width: 100%; padding: 14px; font-size: 16px; font-weight: 700; color: #fff;
+            background: #1e56b8; border: 0; border-radius: 14px; cursor: pointer;
+        }
+        button:disabled { opacity: .6; cursor: default; }
+        .error { color: #dc2626; font-size: 13px; min-height: 20px; margin-top: 12px; }
+        .hint { font-size: 12px; color: #94a3b8; margin-top: 14px; }
+    </style>
+</head>
+<body>
+    <form class="card" id="login-form" autocomplete="off">
+        <h1>CHẤM ĐIỂM TRẮC NGHIỆM</h1>
+        <p>Nhập mã PIN 6 số hiển thị trên máy tính<br>(nút <b>"Điện thoại"</b> ở góc trên màn hình máy tính).</p>
+        <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+               autocomplete="one-time-code" placeholder="••••••" required autofocus>
+        <button type="submit" id="submit-btn">Đăng nhập</button>
+        <div class="error" id="error"></div>
+        <div class="hint">Điện thoại phải dùng chung mạng WiFi với máy tính.</div>
+    </form>
+    <script>
+        const form = document.getElementById("login-form");
+        const pinInput = document.getElementById("pin");
+        const btn = document.getElementById("submit-btn");
+        const errBox = document.getElementById("error");
+
+        pinInput.addEventListener("input", () => {
+            pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 6);
+            if (pinInput.value.length === 6) form.requestSubmit();
+        });
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (pinInput.value.length !== 6) { errBox.textContent = "Mã PIN gồm 6 chữ số."; return; }
+            btn.disabled = true; errBox.textContent = "";
+            try {
+                const res = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ pin: pinInput.value }),
+                });
+                if (res.ok) { window.location.replace("/"); return; }
+                const data = await res.json().catch(() => ({}));
+                errBox.textContent = data.detail || "Đăng nhập thất bại.";
+                pinInput.value = "";
+                if (data.retry_after) {
+                    setTimeout(() => { btn.disabled = false; errBox.textContent = ""; }, data.retry_after * 1000);
+                    return;
+                }
+            } catch (err) {
+                errBox.textContent = "Không kết nối được máy tính. Kiểm tra lại WiFi.";
+            }
+            btn.disabled = false;
+            pinInput.focus();
+        });
+    </script>
+</body>
+</html>
