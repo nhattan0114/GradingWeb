@@ -67,7 +67,7 @@ def grade_student_exam(
     if not exam_key:
         # Nếu không khớp mã đề chuẩn, phân loại thành 'Sai mã đề' để giáo viên đối soát thủ công
         flagged_issues.append(f"Sai mã đề: Mã '{detected_exam_code}' chưa được cấu hình đáp án trong hệ thống.")
-        for k in ["CODE_SUGGESTION", "MARKER_FALLBACK", "MARKER_TPS_WARNING", "FORCED_CODE"]:
+        for k in ["CODE_SUGGESTION", "MARKER_FALLBACK", "MARKER_TPS_WARNING", "FORCED_CODE", "LOW_RESOLUTION"]:
             if k in flags and flags[k] not in flagged_issues:
                 flagged_issues.append(flags[k])
         max_possible = config.part1_max_score + config.part2_max_score + config.part3_max_score
@@ -92,7 +92,7 @@ def grade_student_exam(
 
     # Thu thập các cờ cảnh báo hệ thống (SBD, Mã đề, Định vị dự phòng, Ngoài phạm vi câu hỏi)
     for k, v in flags.items():
-        if k in ["SBD", "HANDWRITTEN_SBD", "EXAM_CODE", "FORCED_CODE", "P2_OUT_OF_RANGE", "MARKER_FALLBACK", "MARKER_TPS_WARNING", "CHẤM_LẠI"]:
+        if k in ["SBD", "HANDWRITTEN_SBD", "EXAM_CODE", "FORCED_CODE", "P2_OUT_OF_RANGE", "MARKER_FALLBACK", "MARKER_TPS_WARNING", "CHẤM_LẠI", "LOW_RESOLUTION"]:
             if v not in flagged_issues:
                 flagged_issues.append(v)
 

@@ -318,6 +318,9 @@ def _detect_interior_alignment_markers(
 QUALITY_MIN_ANCHORS = 10
 QUALITY_MIN_SBD_CODE_ANCHORS = 2
 QUALITY_MAX_MEDIAN_SHIFT_PX = 10.0
+# Độ phân giải nguồn (pixel ảnh gốc / pixel phiếu chuẩn): dưới MIN thì từ chối, dưới WARN thì cảnh báo
+MIN_SOURCE_SCALE = 0.09
+WARN_SOURCE_SCALE = 0.12
 
 
 def _alignment_stats(src_pts: Optional[np.ndarray], dst_pts: Optional[np.ndarray]) -> Dict[str, Any]:
@@ -528,6 +531,17 @@ def _warp_perspective_single(image: np.ndarray) -> Tuple[Optional[np.ndarray], b
         )
         return None, False, err_msg, marker_info
 
+    # Độ phân giải nguồn: số pixel ảnh gốc ứng với 1 pixel phiếu chuẩn (đo theo cạnh TL-TR, dài 1254px chuẩn)
+    try:
+        corners_img = cv2.perspectiveTransform(
+            SCANNABLE_CORNERS_DST[None].astype(np.float64), np.linalg.inv(M).astype(np.float64)
+        )[0]
+        width_px = float(np.linalg.norm(corners_img[1] - corners_img[0]))
+        height_px = float(np.linalg.norm(corners_img[3] - corners_img[0]))
+        marker_info["source_scale"] = round(min(width_px / 1254.0, height_px / 1600.0), 3)
+    except np.linalg.LinAlgError:
+        marker_info["source_scale"] = None
+
     warped = cv2.warpPerspective(image, M, (SHEET_WIDTH, SHEET_HEIGHT), flags=cv2.INTER_LANCZOS4)
 
     # Mốc dự phòng cho TPS: vị trí các ô vuông đã ghép lưới, chiếu sang toạ độ ảnh nắn
@@ -554,6 +568,20 @@ def _warp_perspective_single(image: np.ndarray) -> Tuple[Optional[np.ndarray], b
         marker_info["method"] = "failed"
         err_msg = f"Ảnh nắn không đáng tin cậy: {q_detail}"
         return None, False, err_msg, marker_info
+
+    # Bước 7: độ phân giải nguồn quá thấp -> ô tròn chỉ còn 1-2 pixel, đọc dễ sai mà không biết.
+    # Đo trên ảnh thật thu nhỏ: mọi ca đọc sai đều có source_scale < 0.09.
+    src_scale = marker_info.get("source_scale")
+    if src_scale is not None and src_scale < MIN_SOURCE_SCALE:
+        marker_info["quality_ok"] = False
+        marker_info["quality_reason_code"] = "WARP_LOW_RESOLUTION"
+        marker_info["quality_reason_detail"] = (
+            f"Ảnh quá nhỏ, độ phân giải quá thấp (phiếu trong ảnh chỉ rộng khoảng {int(src_scale * SHEET_WIDTH)}px, "
+            f"cần tối thiểu {int(MIN_SOURCE_SCALE * SHEET_WIDTH)}px); hãy gửi ảnh gốc hoặc chụp gần hơn"
+        )
+        marker_info["located_by"] = marker_info.get("method")
+        marker_info["method"] = "failed"
+        return None, False, f"Ảnh nắn không đáng tin cậy: {marker_info['quality_reason_detail']}", marker_info
 
     # Nếu OpenCV dự phòng bắt nhầm mốc nội bộ (ví dụ góc TR thật bị che -> bắt nhầm ô Mã đề),
     # vùng trên hoặc vùng SBD/Mã đề (góc trên-phải) sẽ mất mốc khớp trong khi vùng dưới vẫn còn mốc.

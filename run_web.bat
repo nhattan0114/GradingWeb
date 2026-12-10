@@ -1,110 +1,59 @@
 @echo off
+setlocal EnableExtensions
 chcp 65001 >nul
 title HỆ THỐNG CHẤM THI TRẮC NGHIỆM THPT - QM 2025
-
-echo =====================================================================
-echo  🚀 KHỞI ĐỘNG HỆ THỐNG CHẤM THI TRẮC NGHIỆM THPT (CHUẨN QM 2025)
-echo =====================================================================
-echo.
-
 cd /d "%~dp0"
 
-:: 1. Kiểm tra Python trên hệ thống
-where python >nul 2>&1
-if %errorlevel% neq 0 (
-    where py >nul 2>&1
-    if %errorlevel% neq 0 (
-        goto :NO_PYTHON
-    )
-    set "SYS_PYTHON=py"
-) else (
-    set "SYS_PYTHON=python"
-)
+set "VENV_PY=venv\Scripts\python.exe"
+set "PORT=8000"
 
-:: 2. Kiểm tra hoặc tạo môi trường ảo (venv)
-if exist "venv\Scripts\python.exe" (
-    set "PY_EXEC=venv\Scripts\python.exe"
-    goto :CHECK_MODULES
-)
-
-echo [1/4] Chưa tìm thấy môi trường ảo (venv). Đang tự động khởi tạo...
-"%SYS_PYTHON%" -m venv venv
-if not exist "venv\Scripts\python.exe" (
-    echo [CẢNH BÁO] Không thể tạo môi trường ảo 'venv'. Sẽ dùng Python hệ thống.
-    set "PY_EXEC=%SYS_PYTHON%"
-) else (
-    echo [OK] Đã tạo thành công môi trường ảo (venv).
-    set "PY_EXEC=venv\Scripts\python.exe"
-)
-
-:CHECK_MODULES
-:: 3. Kiểm tra các thư viện bắt buộc
-echo [2/4] Đang kiểm tra các thư viện phụ thuộc...
-"%PY_EXEC%" -c "import fastapi, uvicorn, cv2, openpyxl, pydantic, PIL" >nul 2>&1
-if %errorlevel% equ 0 (
-    echo [OK] Tất cả các thư viện đã sẵn sàng.
-    goto :START_SERVER
-)
-
+echo =====================================================================
+echo   KHỞI ĐỘNG HỆ THỐNG CHẤM THI TRẮC NGHIỆM THPT - CHUẨN QM 2025
+echo =====================================================================
 echo.
-echo [THÔNG BÁO] Phát hiện môi trường mới hoặc còn thiếu thư viện trong requirements.txt!
-echo [*] Đang tự động tải và cài đặt các thư viện cần thiết...
-echo [*] (Quá trình này chỉ chạy lần đầu tiên, có thể mất từ 1 - 3 phút tùy tốc độ mạng)
-echo ---------------------------------------------------------------------
 
-"%PY_EXEC%" -m pip install -r requirements.txt
-if %errorlevel% neq 0 (
-    goto :INSTALL_FAILED
-)
+:: 1. Môi trường đã sẵn sàng chưa? Nếu chưa (máy mới, thiếu thư viện) -> tự chạy setup_env.bat
+echo [1/3] Đang kiểm tra môi trường...
+if not exist "%VENV_PY%" goto :RUN_SETUP
+"%VENV_PY%" -c "import fastapi, uvicorn, cv2, numpy, openpyxl, pydantic, PIL" >nul 2>&1
+if not errorlevel 1 goto :READY
 
+:RUN_SETUP
+echo [!] Môi trường chưa sẵn sàng. Đang tự động cài đặt lần đầu...
 echo.
-echo [OK] Cài đặt thư viện hoàn tất thành công!
+call "%~dp0setup_env.bat" /auto
+if errorlevel 1 goto :SETUP_FAILED
+cd /d "%~dp0"
 
-:START_SERVER
-echo [3/4] Đang giải phóng cổng mạng 8000 (nếu có ứng dụng khác đang chiếm)...
-for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8000 ^| findstr LISTENING') do (
+:READY
+echo [OK] Môi trường đã sẵn sàng.
+
+:: 2. Giải phóng cổng 8000 nếu bản cũ của hệ thống vẫn đang chạy
+echo [2/3] Đang kiểm tra cổng %PORT%...
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr /r /c:":%PORT% .*LISTENING"') do (
+    echo     Cổng %PORT% đang bị chiếm bởi tiến trình %%a, đang dừng tiến trình đó...
     taskkill /F /PID %%a >nul 2>&1
 )
 
-echo [4/4] Đang mở trình duyệt tới http://localhost:8000 ...
-start "" "http://localhost:8000"
+:: 3. Mở trình duyệt sau khi máy chủ kịp khởi động, rồi chạy máy chủ
+echo [3/3] Đang khởi động máy chủ...
+:: (đặt biến môi trường NO_BROWSER=1 nếu không muốn tự mở trình duyệt)
+if not defined NO_BROWSER start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 4; Start-Process 'http://localhost:%PORT%'"
+echo.
+echo =====================================================================
+echo   ĐANG CHẠY. Đóng cửa sổ này hoặc bấm Ctrl+C để dừng hệ thống.
+echo =====================================================================
+"%VENV_PY%" run_server.py
+echo.
+echo Máy chủ đã dừng.
+pause
+exit /b 0
 
+:SETUP_FAILED
 echo.
 echo =====================================================================
-echo  ĐANG CHẠY MÁY CHỦ WEB UVICORN... (Bấm Ctrl+C để dừng hệ thống)
-echo =====================================================================
-"%PY_EXEC%" run_server.py
-goto :END
-
-:NO_PYTHON
-echo.
-echo =====================================================================
-echo [LỖI] KHÔNG TÌM THẤY PYTHON TRÊN MÁY TÍNH CỦA BẠN!
-echo =====================================================================
-echo 1. Vui lòng tải và cài đặt Python (phiên bản khuyên dùng: 3.10 - 3.12) tại:
-echo    👉 https://www.python.org/downloads/
-echo.
-echo 2. ⚠️ LƯU Ý RẤT QUAN TRỌNG KHI CÀI ĐẶT:
-echo    Ở màn hình cài đặt đầu tiên, bạn HÃY TÍCH CHỌN vào ô:
-echo    [x] "Add python.exe to PATH" (hoặc "Add Python to environment variables")
-echo    trước khi bấm "Install Now".
-echo.
-echo 3. Sau khi cài xong Python, hãy mở lại file này (run_web.bat) là xong!
+echo [LỖI] Không cài đặt được môi trường. Xem thông báo lỗi ở trên,
+echo       khắc phục rồi chạy lại run_web.bat (hoặc setup_env.bat).
 echo =====================================================================
 pause
 exit /b 1
-
-:INSTALL_FAILED
-echo.
-echo =====================================================================
-echo [LỖI] QUÁ TRÌNH CÀI ĐẶT THƯ VIỆN BỊ GIÁN ĐOẠN HOẶC GẶP LỖI!
-echo =====================================================================
-echo Hãy kiểm tra lại kết nối mạng Internet của bạn và thử chạy lại file này.
-echo Hoặc chạy lệnh thủ công:
-echo   %PY_EXEC% -m pip install -r requirements.txt
-echo =====================================================================
-pause
-exit /b 1
-
-:END
-pause
