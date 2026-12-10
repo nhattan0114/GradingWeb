@@ -11,16 +11,6 @@ FastAPI Server phục vụ Hệ Thống Chấm Điểm Thi Trắc Nghiệm THPT 
 import os
 import sys
 
-# Tự động nạp thư viện DLL cho PyTorch trên Windows nếu có
-if sys.platform == "win32":
-    for p in sys.path:
-        torch_lib = os.path.join(p, "torch", "lib")
-        if os.path.isdir(torch_lib):
-            try:
-                os.add_dll_directory(torch_lib)
-            except Exception:
-                pass
-
 import uuid
 import json
 import io
@@ -482,10 +472,10 @@ def regrade_student_result(result_id: str, new_exam_code: str = Form(...), grade
     regrade_flags["CHẤM_LẠI"] = f"Đã chuyển sang mã đề {target_code}"
     md = raw.get("marker_detector") or {}
     if md.get("method") == "opencv_fallback":
-        missing = md.get("yolo_missing_corners") or []
-        miss_txt = f"thiếu {', '.join(missing)}" if missing else md.get("yolo_reason_detail", "")
+        grid_reason = (md.get("grid") or {}).get("reason", "")
         regrade_flags["MARKER_FALLBACK"] = (
-            f"Định vị OpenCV dự phòng (YOLOv8 {miss_txt}; căn chỉnh {md.get('tps_anchors', 0)} mốc)"
+            f"Định vị OpenCV dự phòng (không khớp được lưới mốc: {grid_reason}; "
+            f"căn chỉnh {md.get('tps_anchors', 0)} mốc)"
         )
 
     regraded = grade_student_exam(

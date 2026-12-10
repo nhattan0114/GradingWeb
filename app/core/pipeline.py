@@ -59,7 +59,7 @@ class OMRGradingPipeline:
         # 1. Nắn góc phối cảnh dựa DUY NHẤT trên 4 ô vuông đen góc chuẩn QM 2025
         warped_sheet, is_warped_ok, err_msg, marker_info = warp_perspective_sheet_with_info(raw_img)
 
-        # TRƯỜNG HỢP LỖI 1: Không quét được đủ 4 ô vuông đen góc định vị (Cả YOLOv8 và OpenCV đều thất bại)
+        # TRƯỜNG HỢP LỖI 1: Không quét được đủ 4 ô vuông đen góc định vị (khớp lưới mốc và OpenCV 4 góc đều thất bại)
         # TRƯỜNG HỢP LỖI 2: Tìm được 4 góc nhưng ảnh nắn không qua kiểm định chất lượng
         #                    (xoay ngược, bắt nhầm mốc, mờ/cắt góc) -> không chấm để tránh sai điểm im lặng
         if not is_warped_ok or warped_sheet is None:
@@ -108,7 +108,7 @@ class OMRGradingPipeline:
             else:
                 summary = "Không tìm thấy đủ 4 ô vuông đen góc định vị."
                 issues = [
-                    f"YOLOv8: {marker_info.get('yolo_reason_detail', 'Không xác định')}",
+                    f"Lưới mốc: {(marker_info.get('grid') or {}).get('reason', 'Không xác định')}",
                     f"OpenCV: {marker_info.get('opencv_reason_detail', 'Không xác định')}",
                 ]
 
@@ -143,8 +143,10 @@ class OMRGradingPipeline:
 
         # 2. Khử nét bút đỏ giáo viên (nét đỏ sáng ở kênh R) & làm phẳng nền giấy (khử bóng đổ)
         gray_sheet = cv2.cvtColor(warped_sheet, cv2.COLOR_BGR2GRAY)
-        red_immune_sheet = np.maximum(gray_sheet, warped_sheet[:, :, 2])
-        norm_sheet = flatten_illumination(red_immune_sheet)
+        # Than chì tối đều ở cả 3 kênh màu; bút đỏ sáng ở kênh R, bút xanh sáng ở kênh B
+        # -> lấy kênh sáng nhất của mỗi điểm ảnh để xoá nét bút màu giáo viên vẽ đè
+        ink_immune_sheet = np.maximum(gray_sheet, warped_sheet.max(axis=2))
+        norm_sheet = flatten_illumination(ink_immune_sheet)
 
         # 3. Hiệu chuẩn mức giấy trống / mức tô chì của riêng phiếu này, rồi trích xuất vết tô
         fill_calibration = self.analyzer.calibrate(norm_sheet)
@@ -159,9 +161,8 @@ class OMRGradingPipeline:
         all_flags = {}
         if marker_info.get("method") == "opencv_fallback":
             tps_n = marker_info.get("tps_anchors", 0)
-            missing = marker_info.get("yolo_missing_corners") or []
-            miss_txt = f"thiếu {', '.join(missing)}" if missing else marker_info.get("yolo_reason_detail", "")
-            all_flags["MARKER_FALLBACK"] = f"Định vị OpenCV dự phòng (YOLOv8 {miss_txt}; căn chỉnh {tps_n} mốc)"
+            grid_reason = (marker_info.get("grid") or {}).get("reason", "")
+            all_flags["MARKER_FALLBACK"] = f"Định vị OpenCV dự phòng (không khớp được lưới mốc: {grid_reason}; căn chỉnh {tps_n} mốc)"
         if not marker_info.get("tps_applied", False):
             all_flags["MARKER_TPS_WARNING"] = (
                 f"Căn chỉnh nội bộ yếu ({marker_info.get('tps_anchors', 0)} mốc < 8)"

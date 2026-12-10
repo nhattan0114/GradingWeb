@@ -5,14 +5,15 @@ Module Tiền xử lý ảnh chuyên dụng cho ảnh chụp bài thi bằng đi
 - Nếu không tìm đủ 4 marker góc hoặc hình học bị sai lệch -> Không đoán mò/không nắn méo,
   trả về lỗi yêu cầu chụp lại bao quát thấy đủ 4 góc định vị.
 - Nắn góc phối cảnh (Perspective Warp) đưa về toạ độ chuẩn pixel-perfect (1654 x 2338).
-- Khử bóng đổ tay/điện thoại bằng CLAHE thích ứng.
+- Khử bóng đổ tay/điện thoại bằng làm phẳng độ sáng nền (flatten_illumination).
 """
 
 import cv2
 import numpy as np
 from typing import Tuple, Optional, List, Dict, Any
 from app.core.template_qm2025 import SHEET_WIDTH, SHEET_HEIGHT
-from app.core.marker_detector import MarkerDetectorYOLO, CORNER_NAMES
+CORNER_NAMES = ["Trên-Trái", "Trên-Phải", "Dưới-Phải", "Dưới-Trái"]
+from app.core.grid_locator import locate_by_grid
 
 def order_points(pts: np.ndarray) -> np.ndarray:
     """
@@ -67,27 +68,7 @@ def validate_marker_geometry(pts: np.ndarray) -> bool:
     ok, _ = validate_marker_geometry_with_reason(pts)
     return ok
 
-def _predict_missing_corner(partial: Dict[int, Tuple[float, float]]) -> Optional[Tuple[int, Tuple[float, float]]]:
-    """Nếu đã có 3/4 góc từ YOLO, dự đoán tọa độ góc thứ 4 theo quy tắc hình bình hành."""
-    if len(partial) != 3:
-        return None
-    missing = [i for i in range(4) if i not in partial][0]
-    if missing == 0:  # TL = TR + BL - BR
-        pred = (partial[1][0] + partial[3][0] - partial[2][0], partial[1][1] + partial[3][1] - partial[2][1])
-    elif missing == 1:  # TR = TL + BR - BL
-        pred = (partial[0][0] + partial[2][0] - partial[3][0], partial[0][1] + partial[2][1] - partial[3][1])
-    elif missing == 2:  # BR = TR + BL - TL
-        pred = (partial[1][0] + partial[3][0] - partial[0][0], partial[1][1] + partial[3][1] - partial[0][1])
-    else:  # BL = TL + BR - TR
-        pred = (partial[0][0] + partial[2][0] - partial[1][0], partial[0][1] + partial[2][1] - partial[1][1])
-    return missing, pred
-
-def find_scannable_markers_opencv_with_info(
-    image: np.ndarray,
-    yolo_partial_pts: Optional[Dict[int, Tuple[float, float]]] = None,
-    yolo_partial_confs: Optional[Dict[int, float]] = None,
-    yolo_low_conf_pts: Optional[Dict[int, Tuple[float, float]]] = None,
-) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
+def find_scannable_markers_opencv_with_info(image: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
     """
     Thuật toán OpenCV truyền thống nhận diện 4 hình vuông đen góc kèm chẩn đoán chi tiết.
     """
@@ -127,58 +108,6 @@ def find_scannable_markers_opencv_with_info(
     # Bỏ qua vùng cực trên của ảnh (Header tên trường, tiêu đề phiếu thi)
     candidates = [p for p in candidates if p[1] >= h * 0.12]
     diag["candidate_count"] = len(candidates)
-
-    # Nếu YOLO đã bắt chắc chắn 3/4 góc, ưu tiên xác minh góc thứ 4 bằng:
-    # (a) ứng viên OpenCV gần điểm low_conf từ YOLO (nếu có), hoặc
-    # (b) ứng viên OpenCV trong bán kính 11% (bù ảnh chụp nghiêng phối cảnh hình thang)
-    if yolo_partial_pts and len(yolo_partial_pts) == 3:
-        pred_res = _predict_missing_corner(yolo_partial_pts)
-        if pred_res is not None:
-            missing_id, (px, py) = pred_res
-
-            # (a) Nếu YOLO có box độ tin cậy thấp ở đúng góc còn thiếu, kiểm tra ứng viên OpenCV gần box đó
-            if yolo_low_conf_pts and missing_id in yolo_low_conf_pts and candidates:
-                lx, ly = yolo_low_conf_pts[missing_id]
-                low_near = [p for p in candidates if np.hypot(p[0] - lx, p[1] - ly) <= max(w, h) * 0.045]
-                if low_near:
-                    best_low = min(low_near, key=lambda p: np.hypot(p[0] - lx, p[1] - ly))
-                    merged = dict(yolo_partial_pts)
-                    merged[missing_id] = best_low
-                    guided_cand = np.array([merged[0], merged[1], merged[2], merged[3]], dtype="float32")
-                    geom_ok, _ = validate_marker_geometry_with_reason(guided_cand)
-                    if geom_ok:
-                        diag["status"] = "ok"
-                        diag["mode"] = "guided_by_yolo_low_conf"
-                        diag["reason_code"] = "OPENCV_GUIDED_LOW_CONF_OK"
-                        diag["reason_detail"] = (
-                            f"OpenCV xác minh thành công góc {CORNER_NAMES[missing_id]} từ gợi ý độ tin cậy thấp của YOLOv8"
-                        )
-                        return guided_cand, diag
-
-            # (b) Tìm ứng viên OpenCV quanh vị trí dự đoán hình bình hành (cho phép sai số phối cảnh nghiêng tới 11%)
-            search_radius = max(w, h) * 0.11
-            near = [p for p in candidates if np.hypot(p[0] - px, p[1] - py) <= search_radius]
-            if near:
-                # Ưu tiên ứng viên nằm gần vị trí ngoài cùng của góc tương ứng hơn là ô vuông bên trong khung Mã đề/SBD
-                corner_key = {
-                    0: lambda p: p[0] + p[1],
-                    1: lambda p: -p[0] + p[1],
-                    2: lambda p: -(p[0] + p[1]),
-                    3: lambda p: p[0] - p[1],
-                }[missing_id]
-                best_missing = min(near, key=corner_key)
-                merged = dict(yolo_partial_pts)
-                merged[missing_id] = best_missing
-                guided_cand = np.array([merged[0], merged[1], merged[2], merged[3]], dtype="float32")
-                geom_ok, _ = validate_marker_geometry_with_reason(guided_cand)
-                if geom_ok:
-                    diag["status"] = "ok"
-                    diag["mode"] = "guided_by_yolo_3_corners"
-                    diag["reason_code"] = "OPENCV_GUIDED_OK"
-                    diag["reason_detail"] = (
-                        f"OpenCV tìm bổ sung góc {CORNER_NAMES[missing_id]} dựa theo 3 góc chuẩn từ YOLOv8"
-                    )
-                    return guided_cand, diag
 
     if len(candidates) < 4:
         diag["reason_code"] = "OPENCV_TOO_FEW_CANDIDATES"
@@ -233,68 +162,24 @@ def find_scannable_markers_opencv(image: np.ndarray) -> Optional[np.ndarray]:
 
 def find_scannable_markers_with_info(image: np.ndarray) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
     """
-    Nhận diện 4 hình vuông đen góc chuẩn phôi QM 2025 kèm thông tin chẩn đoán riêng
-    cho trường hợp YOLOv8 thành công, YOLOv8 thất bại -> đẩy sang OpenCV, hoặc cả hai thất bại.
+    Tìm 4 hình vuông đen góc bằng OpenCV (ô ngoài cùng mỗi góc phần tư).
+    Kết quả chỉ là một giả thuyết ban đầu cho bước khớp lưới 31 mốc (grid_locator).
     """
     info: Dict[str, Any] = {
         "method": "failed",
-        "yolo_reason_code": "",
-        "yolo_reason_detail": "",
-        "yolo_detected_corners": {},
-        "yolo_missing_corners": [],
         "opencv_reason_code": "",
         "opencv_reason_detail": "",
         "opencv_mode": "",
         "tps_anchors": 0,
         "tps_applied": False,
     }
-    yolo_partial: Optional[Dict[int, Tuple[float, float]]] = None
-    yolo_partial_confs: Optional[Dict[int, float]] = None
-    yolo_low_conf_pts: Optional[Dict[int, Tuple[float, float]]] = None
-
-    # 1. Ưu tiên YOLOv8-nano
-    try:
-        detector = MarkerDetectorYOLO()
-        yolo_pts, yolo_diag = detector.detect_markers_with_diagnostics(image, conf_threshold=0.25)
-        info["yolo_detected_corners"] = yolo_diag.get("detected_corners", {})
-        info["yolo_missing_corners"] = yolo_diag.get("missing_corners", [])
-        yolo_partial = yolo_diag.get("partial_points")
-        yolo_partial_confs = yolo_diag.get("partial_confs")
-        yolo_low_conf_pts = yolo_diag.get("low_conf_points")
-
-        if yolo_pts is not None:
-            geom_ok, geom_reason = validate_marker_geometry_with_reason(yolo_pts)
-            if geom_ok:
-                info["method"] = "yolo"
-                info["yolo_reason_code"] = "YOLO_OK"
-                info["yolo_reason_detail"] = yolo_diag.get("reason_detail", "YOLOv8 nhận diện đủ 4 góc chuẩn")
-                return yolo_pts, info
-            info["yolo_reason_code"] = "YOLO_INVALID_GEOMETRY"
-            info["yolo_reason_detail"] = f"YOLOv8 tìm thấy 4 góc nhưng sai hình học: {geom_reason}"
-        else:
-            info["yolo_reason_code"] = yolo_diag.get("reason_code", "YOLO_FAILED")
-            info["yolo_reason_detail"] = yolo_diag.get("reason_detail", "YOLOv8 không nhận diện đủ 4 góc")
-    except Exception as e:
-        info["yolo_reason_code"] = "YOLO_EXCEPTION"
-        info["yolo_reason_detail"] = f"Lỗi ngoại lệ khi chạy YOLOv8: {e}"
-        print(f"[Preprocessor] Warning khi chạy YOLOv8: {e}")
-
-    # 2. Fallback sang OpenCV
-    cv_pts, cv_diag = find_scannable_markers_opencv_with_info(
-        image,
-        yolo_partial_pts=yolo_partial,
-        yolo_partial_confs=yolo_partial_confs,
-        yolo_low_conf_pts=yolo_low_conf_pts,
-    )
+    cv_pts, cv_diag = find_scannable_markers_opencv_with_info(image)
     info["opencv_reason_code"] = cv_diag.get("reason_code", "")
     info["opencv_reason_detail"] = cv_diag.get("reason_detail", "")
     info["opencv_mode"] = cv_diag.get("mode", "")
-
     if cv_pts is not None:
         info["method"] = "opencv_fallback"
         return cv_pts, info
-
-    info["method"] = "failed"
     return None, info
 
 def find_scannable_markers(image: np.ndarray) -> Optional[np.ndarray]:
@@ -322,6 +207,20 @@ CANONICAL_ALIGN_MARKERS: List[Tuple[float, float]] = [
     (199.0, 2119.5), (407.5, 2119.5), (617.0, 2119.5), (827.5, 2119.0),
     (1036.5, 2118.5), (1245.0, 2119.0), (1453.5, 2119.5),
 ]
+
+# Toạ độ 4 điểm đích chuẩn trên phôi A4 (SHEET_WIDTH=1654, SHEET_HEIGHT=2338): TL, TR, BR, BL
+SCANNABLE_CORNERS_DST = np.array([
+    [200.0, 520.0],    # Top-Left: cạnh Điểm bài thi
+    [1454.0, 520.0],   # Top-Right: cạnh Mã đề thi
+    [1454.0, 2120.0],  # Bottom-Right: góc dưới phải
+    [200.0, 2120.0],   # Bottom-Left: góc dưới trái
+], dtype="float32")
+
+# Đánh dấu 4 mốc riêng của khung SBD / Mã đề trong CANONICAL_ALIGN_MARKERS (xác nhận đúng chiều phiếu)
+SBD_CODE_MARKER_MASK = np.array([
+    1050.0 < x < 1400.0 and 600.0 < y < 1000.0 for (x, y) in CANONICAL_ALIGN_MARKERS
+])
+
 
 def _detect_interior_alignment_markers(
     warped: np.ndarray
@@ -476,10 +375,34 @@ def refine_sheet_alignment_with_info(warped: np.ndarray) -> Tuple[np.ndarray, in
     return refined, stats["anchors"], stats["upper"], stats["lower"], stats["upper_right"]
 
 
-def refine_sheet_alignment_with_stats(warped: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Như refine_sheet_alignment_with_info nhưng trả về đầy đủ thống kê mốc (xem _alignment_stats)."""
+def refine_sheet_alignment_with_stats(
+    warped: np.ndarray,
+    fallback_src: Optional[np.ndarray] = None,
+    fallback_dst: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """
+    Như refine_sheet_alignment_with_info nhưng trả về đầy đủ thống kê mốc (xem _alignment_stats).
+    fallback_src/fallback_dst: mốc từ bước khớp lưới trên ảnh gốc (đã chiếu sang toạ độ ảnh nắn),
+    dùng khi bộ dò mốc trên ảnh nắn tìm được quá ít (ảnh mờ, độ phân giải thấp).
+    """
     src_pts, dst_pts = _detect_interior_alignment_markers(warped)
+    source = "warped"
+    if fallback_src is not None and len(fallback_src) > 0:
+        # Gộp theo từng mốc: ưu tiên mốc dò trên ảnh nắn (tâm chính xác hơn), bổ sung mốc từ lưới
+        merged: Dict[Tuple[float, float], Tuple[float, float]] = {}
+        for s, d in zip(fallback_src, fallback_dst):
+            merged[(float(d[0]), float(d[1]))] = (float(s[0]), float(s[1]))
+        n_warped = 0
+        if src_pts is not None:
+            n_warped = len(src_pts)
+            for s, d in zip(src_pts, dst_pts):
+                merged[(float(d[0]), float(d[1]))] = (float(s[0]), float(s[1]))
+        if len(merged) > n_warped:
+            dst_pts = np.array(list(merged.keys()), np.float64)
+            src_pts = np.array(list(merged.values()), np.float64)
+            source = "warped+grid" if n_warped else "grid"
     stats = _alignment_stats(src_pts, dst_pts)
+    stats["anchor_source"] = source
     if src_pts is None or dst_pts is None:
         return warped, stats
 
@@ -538,35 +461,49 @@ def refine_sheet_alignment(warped: np.ndarray) -> np.ndarray:
 def warp_perspective_sheet_with_info(image: np.ndarray) -> Tuple[Optional[np.ndarray], bool, str, Dict[str, Any]]:
     """
     Nắn góc ảnh chụp điện thoại về kích thước chuẩn A4 kèm thông tin chẩn đoán
-    quá trình định vị (YOLOv8, OpenCV fallback, số mốc TPS nội bộ).
+    quá trình định vị (khớp lưới 31 mốc, OpenCV 4 góc, số mốc TPS nội bộ).
     """
     marker_pts, marker_info = find_scannable_markers_with_info(image)
-    if marker_pts is None:
+
+    # Bước 3: khớp toàn bộ lưới 31 mốc. 4 góc của OpenCV (nếu có) chỉ là một giả thuyết ban đầu,
+    # cùng với các tổ hợp ô vuông ngoài cùng do chính bộ khớp lưới sinh ra.
+    seeds = {"opencv": marker_pts} if marker_pts is not None else {}
+    H_grid, grid_info = locate_by_grid(image, CANONICAL_ALIGN_MARKERS, SBD_CODE_MARKER_MASK, seeds)
+    pairs = grid_info.pop("pairs", [])
+    marker_info["grid"] = grid_info
+
+    if H_grid is not None:
+        # Khớp được cả lưới thì vị trí phiếu đã được kiểm chứng, bất kể giả thuyết ban đầu đến từ đâu
+        # (grid_info["seed"]: opencv / grid). Cờ "OpenCV dự phòng" chỉ còn khi lưới thất bại.
+        marker_info["method"] = "grid"
+        M = np.linalg.inv(H_grid)
+    elif marker_pts is not None:
+        # Không khớp được lưới: giữ cách cũ (4 góc), cổng kiểm định phía sau sẽ quyết định
+        M = cv2.getPerspectiveTransform(marker_pts, SCANNABLE_CORNERS_DST)
+    else:
         err_msg = (
-            f"YOLOv8: {marker_info['yolo_reason_detail']} | "
-            f"OpenCV: {marker_info['opencv_reason_detail']}"
+            f"Lưới mốc: {grid_info.get('reason', '')} | "
+            f"OpenCV 4 góc: {marker_info['opencv_reason_detail']}"
         )
         return None, False, err_msg, marker_info
 
-    # Toạ độ 4 điểm đích chuẩn trên phôi A4 (SHEET_WIDTH=1654, SHEET_HEIGHT=2338)
-    dst_pts = np.array([
-        [200.0, 520.0],    # Top-Left: cạnh Điểm bài thi
-        [1454.0, 520.0],   # Top-Right: cạnh Mã đề thi
-        [1454.0, 2120.0],  # Bottom-Right: góc dưới phải
-        [200.0, 2120.0]    # Bottom-Left: góc dưới trái
-    ], dtype="float32")
-
-    M = cv2.getPerspectiveTransform(marker_pts, dst_pts)
     warped = cv2.warpPerspective(image, M, (SHEET_WIDTH, SHEET_HEIGHT), flags=cv2.INTER_LANCZOS4)
-    warped, align_stats = refine_sheet_alignment_with_stats(warped)
+
+    # Mốc dự phòng cho TPS: vị trí các ô vuông đã ghép lưới, chiếu sang toạ độ ảnh nắn
+    fb_src = fb_dst = None
+    if H_grid is not None and pairs:
+        img_pts = np.array([[p[1], p[2]] for p in pairs], np.float32)
+        fb_src = cv2.perspectiveTransform(img_pts[None], M.astype(np.float64))[0]
+        fb_dst = np.array([CANONICAL_ALIGN_MARKERS[p[0]] for p in pairs], np.float64)
+    warped, align_stats = refine_sheet_alignment_with_stats(warped, fb_src, fb_dst)
     tps_anchors = align_stats["anchors"] if not align_stats.get("tps_failed") else 0
     upper_cnt, lower_cnt, upper_right_cnt = align_stats["upper"], align_stats["lower"], align_stats["upper_right"]
     marker_info["tps_anchors"] = tps_anchors
     marker_info["tps_applied"] = tps_anchors >= 8
     marker_info["align_stats"] = align_stats
 
-    # Cổng kiểm định chất lượng: áp dụng cho MỌI phương pháp định vị (kể cả YOLOv8),
-    # vì YOLO vẫn có thể trả đủ 4 góc trên ảnh xoay ngược 180 độ hoặc gán nhầm góc.
+    # Cổng kiểm định chất lượng: áp dụng cho MỌI phương pháp định vị,
+    # vì vẫn có thể nắn được ảnh xoay ngược 180 độ hoặc gán nhầm góc.
     quality_ok, q_code, q_detail = assess_warp_quality(align_stats)
     marker_info["quality_ok"] = quality_ok
     marker_info["quality_reason_code"] = q_code
@@ -588,10 +525,7 @@ def warp_perspective_sheet_with_info(image: np.ndarray) -> Tuple[Optional[np.nda
                 f"(mốc nửa trên={upper_cnt}, góc trên-phải={upper_right_cnt}, nửa dưới={lower_cnt}; "
                 f"nghi ngờ có góc thật bị che hoặc cắt mất)"
             )
-            err_msg = (
-                f"YOLOv8: {marker_info['yolo_reason_detail']} | "
-                f"OpenCV: {marker_info['opencv_reason_detail']}"
-            )
+            err_msg = f"OpenCV: {marker_info['opencv_reason_detail']}"
             return None, False, err_msg, marker_info
 
     return warped, True, "", marker_info

@@ -1299,14 +1299,15 @@ function openInspectorModal(resultId) {
     } else if (r.exam_code === "LỖI_4_GÓC") {
         const fixBlock = document.createElement("div");
         fixBlock.className = "p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-1.5 text-red-950";
-        const yoloErr = markerDiag?.yolo_reason_detail || "Không đủ 4 góc";
+        // grid.reason: bản mới (khớp lưới mốc); yolo_reason_detail: bài chấm cũ đã lưu trước khi bỏ YOLO
+        const gridErr = markerDiag?.grid?.reason || markerDiag?.yolo_reason_detail || "Không khớp được lưới mốc";
         const cvErr = markerDiag?.opencv_reason_detail || "Không tìm thấy 4 góc hợp lệ";
         fixBlock.innerHTML = `
             <div class="font-bold flex items-center gap-1.5 text-red-700 text-sm">
                 <i data-lucide="alert-octagon" class="w-4 h-4 text-red-600"></i>
                 Chưa đủ 4 góc định vị
             </div>
-            <div><b>Nguyên nhân:</b> YOLOv8 (${escapeHtml(yoloErr)}) · OpenCV (${escapeHtml(cvErr)})</div>
+            <div><b>Nguyên nhân:</b> Lưới mốc (${escapeHtml(gridErr)}) · OpenCV (${escapeHtml(cvErr)})</div>
             <div class="text-red-800"><b>Cách xử lý:</b> Chụp thẳng từ trên xuống, thấy rõ cả 4 ô vuông đen ở 4 góc phiếu.</div>
         `;
         issuesContainer.appendChild(fixBlock);
@@ -1336,8 +1337,9 @@ function openInspectorModal(resultId) {
     if (markerDiag && markerDiag.method === "opencv_fallback") {
         const fbBlock = document.createElement("div");
         fbBlock.className = "p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs space-y-1 text-sky-950";
-        const missingTxt = (markerDiag.yolo_missing_corners || []).join(", ");
-        const reasonTxt = missingTxt ? `YOLOv8 thiếu góc ${missingTxt}` : (markerDiag.yolo_reason_detail || "YOLOv8 không đủ 4 góc");
+        const reasonTxt = markerDiag.grid?.reason
+            ? `Không khớp được lưới mốc: ${markerDiag.grid.reason}`
+            : (markerDiag.yolo_reason_detail || "Không khớp được lưới mốc");
         fbBlock.innerHTML = `
             <div class="font-bold flex items-center gap-1.5 text-sky-800">
                 <i data-lucide="cpu" class="w-4 h-4 text-sky-600"></i>
@@ -1352,7 +1354,7 @@ function openInspectorModal(resultId) {
     if (r.flagged_issues && r.flagged_issues.length > 0) {
         r.flagged_issues.forEach(issue => {
             // Tránh lặp lại các thông báo đã hiển thị trong card chuyên biệt phía trên
-            if (r.exam_code === "LỖI_4_GÓC" && (issue.startsWith("YOLOv8") || issue.startsWith("OpenCV"))) return;
+            if (r.exam_code === "LỖI_4_GÓC" && (issue.startsWith("YOLOv8") || issue.startsWith("OpenCV") || issue.startsWith("Lưới mốc"))) return;
             if (isQualityFail && (issue.startsWith("Kiểm định:") || issue.startsWith("Định vị góc bằng:"))) return;
             if (isUnknownCode && issue.startsWith("Sai mã đề:")) return;
             if (markerDiag?.method === "opencv_fallback" && issue.startsWith("Định vị OpenCV dự phòng")) return;

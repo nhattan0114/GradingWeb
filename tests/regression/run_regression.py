@@ -70,7 +70,8 @@ def main():
             md = (res.raw_answers or {}).get("marker_detector", {})
             details.append({"image": rel, "variant": name, "result": cat, "diffs": diffs,
                             "method": md.get("method"), "tps": md.get("tps_anchors"),
-                            "quality": md.get("quality_reason_detail", "")})
+                            "quality": md.get("quality_reason_detail", ""),
+                            "grid": md.get("grid"), "align": md.get("align_stats")})
             if cat == "SAI_IM_LANG" or args.verbose:
                 d = ", ".join(f"{k}: {v[0]!r}->{v[1]!r}" for k, v in list(diffs.items())[:6]) if diffs and "expect" not in diffs else str(diffs)
                 print(f"  [{cat}] {rel} [{name}] method={md.get('method')} tps={md.get('tps_anchors')} {d}")

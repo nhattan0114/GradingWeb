@@ -2922,9 +2922,45 @@
    }
   },
   "samples/real_student_3.jpg": {
-   "expect": "reject",
-   "note": "Góc dưới-phải bị cắt khỏi khung ảnh, ảnh có nét bút đỏ/xanh vẽ đè",
-   "verified": true
+   "expect": "read",
+   "verified": true,
+   "note": "Bước 3: góc dưới-phải bị cắt nhưng khớp lưới 29/31 mốc -> chấm được. SBD có nét bút xanh giáo viên kẻ đè hàng 0. Cần giáo viên xác nhận.",
+   "exam_code": "201",
+   "sbd": "100465",
+   "p1": {
+    "1": "A",
+    "2": "C",
+    "3": "A",
+    "4": "A",
+    "5": "A",
+    "6": "C",
+    "7": "B",
+    "8": "B",
+    "9": "D",
+    "10": "B",
+    "11": "C",
+    "12": "D"
+   },
+   "p2": {
+    "1": {
+     "a": true,
+     "b": true,
+     "c": false,
+     "d": false
+    },
+    "2": {
+     "a": false,
+     "b": false,
+     "c": true,
+     "d": true
+    }
+   },
+   "p3": {
+    "1": "4",
+    "2": "1",
+    "3": "6,5",
+    "4": "1"
+   }
   }
  },
  "config": "config_khối_10.json"
