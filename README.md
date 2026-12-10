@@ -16,6 +16,8 @@ Hệ thống web tự động chấm điểm bài thi trắc nghiệm theo **m�
   - **Phần II (Đúng/Sai):** 8 câu hỏi với 4 ý a, b, c, d mỗi câu; tính điểm phi tuyến tính chuẩn Bộ GD&ĐT (đúng 1 ý: 0.1đ; 2 ý: 0.25đ; 3 ý: 0.5đ; 4 ý: 1.0đ).
   - **Phần III (Trả lời ngắn):** 6 câu hỏi điền số, hỗ trợ số nguyên, số thập phân và dấu âm/dương.
 - **Tự động căn chỉnh & khử nghiêng:** Khớp toàn bộ lưới **31 ô vuông định vị** của phiếu cùng lúc (không chỉ 4 góc), nên không thể bắt nhầm một ô đơn lẻ và vẫn định vị được khi một góc bị cắt; sau đó nắn phối cảnh và bù cong vênh giấy. Ảnh nắn không đạt kiểm định sẽ bị từ chối thay vì chấm sai.
+- **Tự xoay ảnh chụp sai chiều** (90° / 180° / 270°) và **chặn ảnh độ phân giải quá thấp** (ảnh nén nhỏ qua tin nhắn), cảnh báo khi ảnh gần ngưỡng.
+- **Chống bóng đổ & bút màu:** làm phẳng độ sáng nền giấy, bỏ qua nét bút đỏ/xanh của giáo viên; nhận biết vết tẩy, tô đúp (0 điểm và gắn cờ).
 - **Nhận diện thông tin thí sinh:** Tự động đọc vùng tô **Số báo danh** (6 chữ số) và **Mã đề thi** (3 chữ số).
 - **Quản lý đáp án đa năng:**
   - Cấu hình đáp án theo từng khối lớp (Khối 10, Khối 11, Khối 12).
@@ -75,14 +77,16 @@ GradingWeb/
 
 ### 1. Yêu cầu hệ thống
 - Hệ điều hành: Windows, macOS hoặc Linux.
-- Python: Phiên bản **3.10** đến **3.12** (khuyến nghị).
-- ⚠️ **Lưu ý quan trọng khi cài đặt Python trên Windows:** Nhớ tích chọn **"Add python.exe to PATH"** ở bước cài đặt đầu tiên.
+- Python: phiên bản **3.10** đến **3.14**.
+- **Trên Windows không cần cài sẵn Python:** `run_web.bat` / `setup_env.bat` tự cài Python 3.12 nếu máy chưa có (cần Internet, không cần quyền Admin).
+- Nếu tự cài Python trên Windows, nhớ tích chọn **"Add python.exe to PATH"**.
 
 ### 2. Tải mã nguồn về máy
 ```bash
 git clone https://github.com/nhattan0114/GradingWeb.git
 cd GradingWeb
 ```
+Máy không có Git: trên trang GitHub của dự án bấm **Code → Download ZIP**, rồi giải nén ra một thư mục (ví dụ `D:\GradingWeb`).
 
 ---
 
@@ -91,14 +95,15 @@ cd GradingWeb
 > **Không cần cài đặt thủ công, không cần gõ lệnh dòng lệnh phức tạp!**
 
 1. Nhấp đúp chuột vào file **`run_web.bat`** trong thư mục dự án.
-2. File script thông minh sẽ tự động:
-   - ✅ Kiểm tra cài đặt Python trên máy.
-   - ✅ Tự động khởi tạo môi trường ảo (`venv`) chuẩn hoá.
-   - ✅ Tự động kiểm tra và tải/cài đặt đầy đủ các thư viện phụ thuộc từ `requirements.txt` nếu máy chưa có.
-   - ✅ Tự động dọn dẹp giải phóng cổng `8000` (nếu đang bị tiến trình khác chiếm dụng).
-   - ✅ Tự động mở trình duyệt tới `http://localhost:8000` và khởi chạy máy chủ.
+2. Lần chạy đầu trên máy mới (khoảng 2 - 5 phút, cần Internet), script tự động:
+   - ✅ Tìm Python 3.10 - 3.14; **nếu chưa có thì tự cài Python 3.12** (qua `winget`, hoặc tải bộ cài từ python.org nếu máy không có `winget`).
+   - ✅ Tạo môi trường ảo `venv`; nếu `venv` bị hỏng (ví dụ chép cả thư mục từ máy khác) thì tự xoá và tạo lại.
+   - ✅ Cài đủ thư viện trong `requirements.txt` và kiểm tra lại.
+3. Các lần sau chỉ mất vài giây: giải phóng cổng `8000` nếu bản cũ còn chạy, khởi động máy chủ và tự mở trình duyệt tới `http://localhost:8000`.
 
-*(Nếu bạn chỉ muốn thiết lập sẵn môi trường và thư viện trước mà chưa muốn chạy server ngay, bạn có thể nhấp đúp vào **`setup_env.bat`**).*
+*(Chỉ muốn cài sẵn môi trường mà chưa chạy máy chủ: nhấp đúp **`setup_env.bat`**. Không muốn tự mở trình duyệt: đặt biến môi trường `NO_BROWSER=1`.)*
+
+> Nếu Python vừa được tự cài mà script vẫn báo không tìm thấy, hãy khởi động lại máy rồi chạy lại `run_web.bat`.
 
 ---
 
@@ -128,7 +133,11 @@ pip install -r requirements.txt
 python run_server.py
 ```
 
-> 💡 **Giải thích nguyên nhân lỗi trước đây:** Khi cài đặt vào môi trường ảo `venv`, các thư viện được lưu trữ riêng trong `venv`. Nếu mở terminal mới hoặc dùng file `.bat` cũ (vốn gọi `python` toàn cục), hệ thống sẽ không tìm thấy các thư viện và báo lỗi thiếu module. Phiên bản `run_web.bat` mới đã được nâng cấp tự động trỏ chính xác vào `venv\Scripts\python.exe` nên hoàn toàn khắc phục được vấn đề này.
+#### Kiểm thử
+```bash
+python tests/test_scoring_rules.py                 # quy chế chấm điểm
+python tests/regression/run_regression.py          # hồi quy trên bộ ảnh thật (cần thư mục ảnh D:/Ktra_GK)
+```
 
 ---
 

@@ -1,0 +1,2 @@
+# File .bat phải giữ CRLF, nếu không cmd.exe có thể đọc sai nhãn (goto/call)
+*.bat text eol=crlf

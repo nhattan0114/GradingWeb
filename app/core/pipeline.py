@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from typing import Tuple, Optional
 from app.core.template_qm2025 import QM2025Layout
-from app.core.preprocessor import warp_perspective_sheet_with_info, flatten_illumination
+from app.core.preprocessor import warp_perspective_sheet_with_info, flatten_illumination, WARN_SOURCE_SCALE
 from app.core.bubble_analyzer import BubbleAnalyzer
 from app.core.scorer import grade_student_exam, suggest_exam_code
 from app.core.annotator import SheetAnnotator
@@ -163,6 +163,12 @@ class OMRGradingPipeline:
             tps_n = marker_info.get("tps_anchors", 0)
             grid_reason = (marker_info.get("grid") or {}).get("reason", "")
             all_flags["MARKER_FALLBACK"] = f"Định vị OpenCV dự phòng (không khớp được lưới mốc: {grid_reason}; căn chỉnh {tps_n} mốc)"
+        src_scale = marker_info.get("source_scale")
+        if src_scale is not None and src_scale < WARN_SOURCE_SCALE:
+            all_flags["LOW_RESOLUTION"] = (
+                f"Ảnh độ phân giải thấp (phiếu trong ảnh chỉ rộng khoảng {int(src_scale * 1654)}px); "
+                f"nên kiểm tra lại hoặc gửi ảnh gốc chất lượng cao hơn"
+            )
         if not marker_info.get("tps_applied", False):
             all_flags["MARKER_TPS_WARNING"] = (
                 f"Căn chỉnh nội bộ yếu ({marker_info.get('tps_anchors', 0)} mốc < 8)"
