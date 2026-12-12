@@ -136,6 +136,7 @@ python run_server.py
 
 #### Kiểm thử
 ```bash
+pip install -r requirements-dev.txt                # thư viện riêng cho test (một lần)
 python tests/test_scoring_rules.py                 # quy chế chấm điểm
 python tests/test_phone_access.py                  # đăng nhập PIN cho điện thoại
 python tests/regression/run_regression.py          # hồi quy trên bộ ảnh thật (cần thư mục ảnh D:/Ktra_GK)
