@@ -136,6 +136,7 @@ python run_server.py
 
 #### Kiểm thử
 ```bash
+pip install -r requirements-dev.txt                # thư viện riêng cho test (một lần)
 python tests/test_scoring_rules.py                 # quy chế chấm điểm
 python tests/test_phone_access.py                  # đăng nhập PIN cho điện thoại
 python tests/regression/run_regression.py          # hồi quy trên bộ ảnh thật (cần thư mục ảnh D:/Ktra_GK)
@@ -165,6 +166,23 @@ Lệnh tương đương (PowerShell quyền Admin) nếu muốn làm tay:
 ```powershell
 New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
 ```
+
+---
+
+## 🖥️ Bản Desktop (bấm đúp là dùng, không cần cài Python)
+
+**Cài trên máy vừa clone mã nguồn:** bấm đúp `build_desktop.bat`. Script tự cài Python/venv nếu thiếu (như `setup_env.bat`), cài thư viện, đóng gói vào `dist\ChamThi\` (~200 MB, mất vài phút), rồi mở app lần đầu để tạo shortcut **"Cham Thi Trac Nghiem"** ngoài Desktop. Thư mục `dist\` không nằm trong git nên mỗi máy clone về cần chạy script này một lần (sau mỗi lần cập nhật mã nguồn thì chạy lại).
+
+**Dùng trên máy khác:** chép **cả thư mục** `dist\ChamThi` sang (USB, Drive…), bấm đúp `ChamThi.exe`. Lần đầu chạy, app tự tạo shortcut **"Cham Thi Trac Nghiem"** ngoài Desktop và trong Start Menu; từ đó bấm shortcut là dùng. (Chép thư mục sang chỗ khác thì chạy exe ở chỗ mới một lần để shortcut trỏ đúng.)
+
+- Hệ thống mở trong **cửa sổ riêng** (Edge WebView2 có sẵn trên Windows 10/11). **Đóng cửa sổ là tắt hệ thống.**
+- Điện thoại vẫn chụp phiếu qua **mã QR + PIN** như bản web (cổng 8000). Lần đầu mở, Windows hỏi quyền mạng → chọn **Cho phép** (mạng Riêng tư).
+- **Dữ liệu** (đáp án, kết quả, ảnh đã chấm) lưu tại `%LOCALAPPDATA%\ChamThi\data`, **không** nằm trong thư mục chương trình → thay bản mới không mất dữ liệu. Nhật ký lỗi: `%LOCALAPPDATA%\ChamThi\chamthi.log`.
+- Muốn mang dữ liệu từ bản web sang: tắt app, chép các file trong `app\data\` vào `%LOCALAPPDATA%\ChamThi\data\`.
+- Nếu `run_web.bat` đang chạy, mở `ChamThi.exe` sẽ dùng luôn máy chủ đó (không chạy trùng).
+- Windows SmartScreen có thể cảnh báo vì file chưa ký số: bấm **More info → Run anyway**.
+
+Chạy bản desktop từ mã nguồn (không đóng gói): `venv\Scripts\python.exe desktop_app.py`
 
 ---
 

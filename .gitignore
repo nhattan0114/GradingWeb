@@ -87,3 +87,9 @@ datasets/
 # ===============================
 app/data/access.json
 app/data/access.json.tmp
+
+# ===============================
+# Ảnh bài làm đã chấm (dữ liệu học sinh, mỗi máy một bộ) và đồ thị graphify
+# ===============================
+app/data/warped/
+graphify-out/

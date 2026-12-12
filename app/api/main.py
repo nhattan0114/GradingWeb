@@ -44,7 +44,11 @@ app = FastAPI(
 # Không bật CORS: giao diện web được phục vụ cùng địa chỉ với API. CORS "*" kèm cookie đăng nhập
 # sẽ cho phép trang web lạ gọi API thay giáo viên.
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+# Bản desktop (ChamThi.exe) đặt GRADINGWEB_DATA_DIR ra %LOCALAPPDATA%\ChamThi\data để dữ liệu
+# không nằm trong thư mục chương trình (giữ nguyên khi cập nhật/cài lại). Bản web giữ app/data.
+DATA_DIR = os.environ.get("GRADINGWEB_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"
+)
 os.makedirs(DATA_DIR, exist_ok=True)
 access = AccessManager(DATA_DIR, port=int(os.environ.get("GRADINGWEB_PORT", "8000")))
 print(f"[TRUY CẬP] Mã PIN cho điện thoại: {access.pin}  (máy tính này không cần PIN)")
