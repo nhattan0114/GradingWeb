@@ -175,7 +175,7 @@ New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Prot
 
 **Dùng trên máy khác:** chép **cả thư mục** `dist\ChamThi` sang (USB, Drive…), bấm đúp `ChamThi.exe`. Lần đầu chạy, app tự tạo shortcut **"Cham Thi Trac Nghiem"** ngoài Desktop và trong Start Menu; từ đó bấm shortcut là dùng. (Chép thư mục sang chỗ khác thì chạy exe ở chỗ mới một lần để shortcut trỏ đúng.)
 
-- Hệ thống mở trong **cửa sổ riêng** (Edge WebView2 có sẵn trên Windows 10/11). **Đóng cửa sổ là tắt hệ thống.**
+- Hệ thống mở trong **cửa sổ riêng** bằng Edge WebView2. Máy chưa cài WebView2 Runtime (hay gặp trên Windows 10 cũ) thì app tự mở bằng **Microsoft Edge chế độ app** (cũng là cửa sổ riêng, không thanh địa chỉ). **Đóng cửa sổ là tắt hệ thống.** Muốn dùng cửa sổ WebView2, cài "Microsoft Edge WebView2 Runtime" từ trang của Microsoft.
 - Điện thoại vẫn chụp phiếu qua **mã QR + PIN** như bản web (cổng 8000). Lần đầu mở, Windows hỏi quyền mạng → chọn **Cho phép** (mạng Riêng tư).
 - **Dữ liệu** (đáp án, kết quả, ảnh đã chấm) lưu tại `%LOCALAPPDATA%\ChamThi\data`, **không** nằm trong thư mục chương trình → thay bản mới không mất dữ liệu. Nhật ký lỗi: `%LOCALAPPDATA%\ChamThi\chamthi.log`.
 - Muốn mang dữ liệu từ bản web sang: tắt app, chép các file trong `app\data\` vào `%LOCALAPPDATA%\ChamThi\data\`.

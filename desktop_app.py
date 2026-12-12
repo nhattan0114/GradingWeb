@@ -95,9 +95,10 @@ def _ensure_shortcuts(home: str) -> None:
         print(f"[DESKTOP] Không tạo được shortcut: {exc}")
 
 
-def _message_box(text: str, title: str = APP_TITLE) -> None:
+def _message_box(text: str, title: str = APP_TITLE, icon: int = 0x10) -> None:
+    """Hộp thoại Windows. icon: 0x10 = lỗi, 0x40 = thông tin."""
     try:
-        ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)
+        ctypes.windll.user32.MessageBoxW(None, text, title, icon | 0x40000)  # 0x40000: luôn nổi trên cùng
     except Exception:
         print(text)
 
@@ -127,7 +128,118 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-LOADING_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+WEBVIEW2_KEYS = (
+    "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",  # WebView2 Runtime
+    "{2CD8A007-E189-409D-A2C8-9AF4EF3C72AA}",  # Beta
+    "{0D50BFEC-CD6A-4F9A-964C-C7416E3ACB10}",  # Dev
+    "{65C35B14-6C1D-4122-AC46-7148CC9D6497}",  # Canary
+)
+
+
+def _has_webview2() -> bool:
+    """Máy có Edge WebView2 Runtime >= 86 và .NET >= 4.6.2 (điều kiện pywebview dùng Edge)?
+
+    Cùng cách dò với pywebview (webview/platforms/winforms.py: _is_chromium).
+    """
+    try:
+        import winreg
+    except ImportError:
+        return False
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
+        ) as k:
+            if winreg.QueryValueEx(k, "Release")[0] < 394802:
+                return False
+    except OSError:
+        return False
+    paths = []
+    for key in WEBVIEW2_KEYS:
+        paths += [
+            (winreg.HKEY_CURRENT_USER, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{key}"),
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{key}"),
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{key}"),
+        ]
+    for hive, path in paths:
+        try:
+            with winreg.OpenKey(hive, path) as k:
+                version = str(winreg.QueryValueEx(k, "pv")[0])
+            if int(version.split(".")[0]) >= 86:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _find_edge() -> str:
+    """Đường dẫn msedge.exe (Edge Chromium có sẵn trên Windows 10/11), rỗng nếu không thấy."""
+    try:
+        import winreg
+
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(
+                    hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
+                ) as k:
+                    path = winreg.QueryValueEx(k, "")[0]
+                if path and os.path.exists(path):
+                    return path
+            except OSError:
+                continue
+    except ImportError:
+        pass
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
+                 os.environ.get("LOCALAPPDATA")):
+        if base:
+            path = os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")
+            if os.path.exists(path):
+                return path
+    return ""
+
+
+def _wait_server(server, timeout: float = 60) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if server is None or server.started:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def _open_in_browser_window(url: str, home: str) -> None:
+    """Không có WebView2: mở giao diện trong cửa sổ Edge chế độ app, chờ người dùng đóng nó.
+
+    Dùng hồ sơ Edge riêng (--user-data-dir) để cửa sổ là một tiến trình riêng: đóng cửa sổ thì
+    tiến trình kết thúc và hệ thống tắt theo. Không có Edge thì mở trình duyệt mặc định.
+    """
+    import subprocess
+
+    edge = _find_edge()
+    if edge:
+        started = time.time()
+        proc = subprocess.Popen([
+            edge,
+            f"--app={url}",
+            f"--user-data-dir={os.path.join(home, 'edge-profile')}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--start-maximized",
+        ])
+        proc.wait()
+        if time.time() - started > 5:
+            return  # người dùng đã đóng cửa sổ
+        print("[DESKTOP] Edge thoát ngay sau khi mở, chuyển sang trình duyệt mặc định.")
+    import webbrowser
+
+    webbrowser.open(url)
+    _message_box(
+        "Hệ thống chấm thi đang chạy trong trình duyệt.\n\n"
+        "Bấm OK ở hộp thoại này khi muốn TẮT hệ thống.",
+        icon=0x40,
+    )
+
+
+LOADING_HTML ="""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
 font-family:'Segoe UI',sans-serif;background:#f8fafc;color:#1e293b}
 .s{width:44px;height:44px;border:4px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;
@@ -160,6 +272,23 @@ def main() -> None:
 
     url = f"http://localhost:{port}"
 
+    # pywebview chỉ dùng Edge (Chromium) khi máy có WebView2 Runtime; thiếu nó, pywebview lặng lẽ
+    # rơi về engine Internet Explorer: Tailwind/JS hiện đại không chạy, giao diện vỡ hết.
+    # Vì vậy: có WebView2 -> cửa sổ pywebview; không có -> mở bằng Microsoft Edge chế độ app.
+    if os.environ.get("CHAMTHI_NO_WEBVIEW2") == "1" or not _has_webview2():
+        print("[DESKTOP] Máy không có Edge WebView2 Runtime, mở giao diện bằng Microsoft Edge.")
+        if not _wait_server(server):
+            _message_box(
+                "Không khởi động được máy chủ chấm thi.\n"
+                f"Xem nhật ký tại: {os.path.join(home, 'chamthi.log')}"
+            )
+            return
+        _open_in_browser_window(url, home)
+        if server is not None:
+            server.should_exit = True
+            time.sleep(0.5)
+        return
+
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -182,6 +311,7 @@ def main() -> None:
 
     webview.start(
         wait_and_load,
+        gui="edgechromium",  # không bao giờ dùng engine Internet Explorer (mshtml)
         private_mode=False,  # giữ cookie/localStorage giữa các lần mở
         storage_path=os.path.join(home, "webview"),
     )
