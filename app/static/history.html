@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lịch sử chấm - Chấm Thi Trắc Nghiệm</title>
+    <link rel="stylesheet" href="/cloud.css">
+</head>
+<body>
+    <header><h1>Lịch sử chấm bài</h1><a href="/">Về trang chấm bài</a></header>
+    <main>
+        <form class="card" id="filters">
+            <div class="filters">
+                <div><label for="sbd">Số báo danh</label><input id="sbd" inputmode="numeric" maxlength="50"></div>
+                <div><label for="batch">Đợt chấm</label><select id="batch"><option value="">Tất cả đợt chấm</option></select></div>
+                <div><label for="code">Mã đề</label><input id="code" maxlength="20"></div>
+                <div><label for="from">Chấm từ ngày</label><input id="from" type="date"></div>
+                <div><label for="to">Đến ngày</label><input id="to" type="date"></div>
+            </div>
+            <div class="actions">
+                <button type="submit" class="primary">Tìm bài</button>
+                <button type="reset">Bỏ lọc</button>
+                <button type="button" class="danger" id="delete-batch" hidden>Xoá hẳn đợt chấm này</button>
+            </div>
+        </form>
+        <section class="card">
+            <p id="summary" class="muted" role="status">Đang tải...</p>
+            <div class="scroll">
+                <table>
+                    <thead><tr>
+                        <th>SBD</th><th>Đợt chấm</th><th>Ngày chấm</th><th>Mã đề</th><th class="num">Điểm</th>
+                        <th class="num">Đúng</th><th class="num">Sai</th><th>Trạng thái</th><th></th>
+                    </tr></thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+            <div class="actions">
+                <button type="button" id="prev">Trang trước</button>
+                <button type="button" id="next">Trang sau</button>
+            </div>
+        </section>
+    </main>
+    <dialog id="detail" aria-labelledby="detail-title">
+        <h2 id="detail-title"></h2>
+        <dl id="detail-info"></dl>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>Phần</th><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th class="num">Điểm</th><th>Lỗi</th></tr></thead>
+                <tbody id="detail-rows"></tbody>
+            </table>
+        </div>
+        <div class="actions">
+            <button type="button" class="primary" id="close-detail">Đóng</button>
+            <button type="button" id="restore">Đưa lại vào danh sách đang chấm</button>
+            <button type="button" class="danger" id="delete-sheet">Xoá hẳn bài này</button>
+        </div>
+    </dialog>
+    <script src="/history.js"></script>
+</body>
+</html>

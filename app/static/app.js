@@ -3,7 +3,7 @@ const _nativeFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
     const res = await _nativeFetch(...args);
     if (res.status === 401 && !String(args[0]).startsWith("/api/auth/")) {
-        window.location.replace("/login.html");
+        window.location.replace(res.headers.get("X-Login-Url") || "/login.html");
     }
     return res;
 };
@@ -17,6 +17,12 @@ let selectedSortOrder = "score_desc"; // "score_desc", "score_asc", "sbd_asc"
 let gradedResults = [];
 let chartInstance = null;
 let currentModalResultId = null;
+
+// Bản web (Vercel + Supabase): máy chủ không lưu ảnh, nên ảnh đã khoanh chỉ giữ trong trang đang mở
+let cloudMode = false;
+const sheetImages = new Map();           // id bài thi -> ảnh đã khoanh
+const CLOUD_MAX_UPLOAD = 4 * 1024 * 1024; // Vercel từ chối yêu cầu lớn hơn 4,5 MB
+const CLOUD_PARALLEL_UPLOADS = 3;
 
 function escapeHtml(str) {
     return String(str ?? "")
@@ -466,6 +472,11 @@ async function fetchGrades() {
         if (data.current_grade) {
             currentGrade = data.current_grade;
         }
+        if (data.cloud) {
+            cloudMode = true;
+            document.querySelectorAll(".cloud-only").forEach(el => el.classList.remove("hidden"));
+            document.getElementById("account-link").title = data.email || "";
+        }
         updateGradeUI();
     } catch (e) {
         console.error("Lỗi lấy danh sách khối:", e);
@@ -879,6 +890,7 @@ function setupMobileCapture() {
 
 // Nút "Điện thoại": chỉ hiện trên máy tính chạy hệ thống (máy khác bị máy chủ từ chối 403)
 async function setupPhoneAccessButton() {
+    if (cloudMode) return;
     try {
         const res = await fetch("/api/access/info");
         if (!res.ok) return;
@@ -941,7 +953,87 @@ async function regeneratePhonePin() {
     }
 }
 
+// Ảnh quá lớn cho bản web: thu nhỏ còn cạnh dài tối đa 3000px (gần gấp đôi độ phân giải máy chấm cần)
+async function shrinkForCloud(file) {
+    if (file.size <= CLOUD_MAX_UPLOAD) return file;
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    for (const quality of [0.92, 0.8]) {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (blob && blob.size <= CLOUD_MAX_UPLOAD) return blob;
+    }
+    throw new Error("ảnh quá lớn");
+}
+
+// Bản web: gửi từng ảnh một, ảnh nào lỗi thì báo riêng ảnh đó, không làm hỏng cả lượt chấm
+async function uploadFilesCloud(files) {
+    const container = document.getElementById("progress-container");
+    const bar = document.getElementById("progress-bar");
+    const percent = document.getElementById("progress-percent");
+    const text = document.getElementById("progress-text");
+    const queue = Array.from(files);
+    const total = queue.length;
+    const grade = currentGrade;
+    const forceCode = document.getElementById("upload-force-code").value;
+    const batchLabel = document.getElementById("upload-batch-label").value.trim();
+    const failed = [];
+    let done = 0;
+
+    const showProgress = () => {
+        const p = Math.round((done / total) * 100);
+        bar.style.width = `${Math.max(5, p)}%`;
+        percent.innerText = `${p}%`;
+        text.innerText = `Đang chấm bài thi ${grade}: ${done}/${total}`;
+    };
+    container.classList.remove("hidden");
+    showProgress();
+
+    const worker = async () => {
+        while (queue.length > 0) {
+            const file = queue.shift();
+            try {
+                const formData = new FormData();
+                formData.append("files", await shrinkForCloud(file), file.name);
+                formData.append("grade", grade);
+                formData.append("batch_label", batchLabel);
+                if (forceCode) formData.append("force_exam_code", forceCode);
+                const res = await fetch("/api/grade/upload", { method: "POST", body: formData });
+                if (!res.ok) throw new Error(`máy chủ báo lỗi ${res.status}`);
+                const data = await res.json();
+                data.results.forEach(r => {
+                    if (r.annotated_image_url) sheetImages.set(r.id, r.annotated_image_url);
+                });
+            } catch (err) {
+                failed.push(`${file.name}: ${err.message || err}`);
+            }
+            done++;
+            showProgress();
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(CLOUD_PARALLEL_UPLOADS, total) }, worker));
+
+    await fetchResults();
+    text.innerText = `Đã chấm và lưu ${total - failed.length}/${total} bài thi.`;
+    if (failed.length > 0) {
+        showAlert({
+            title: `${failed.length} ảnh chưa chấm được`,
+            message: "Vui lòng tải lại các ảnh này:\n" + failed.join("\n"),
+            type: "error"
+        });
+    }
+    setTimeout(() => {
+        container.classList.add("hidden");
+        bar.style.width = "0%";
+    }, 1500);
+}
+
 async function uploadFiles(files) {
+    if (cloudMode) return uploadFilesCloud(files);
     const progressContainer = document.getElementById("progress-container");
     const progressBar = document.getElementById("progress-bar");
     const progressText = document.getElementById("progress-text");
@@ -1182,19 +1274,19 @@ function renderResultsTable() {
         const studentColumnHtml = `
             <div class="flex items-center gap-1.5 text-xs">
                 <i data-lucide="file-text" class="w-3.5 h-3.5 text-moet-600 flex-shrink-0"></i>
-                <span class="font-mono text-slate-700 font-semibold truncate max-w-[200px]" title="${r.file_name}">${r.file_name}</span>
+                <span class="font-mono text-slate-700 font-semibold truncate max-w-[200px]" title="${escapeHtml(r.file_name)}">${escapeHtml(r.file_name)}</span>
             </div>
         `;
 
         // Cột Mã đề (Nếu sai thì bôi đỏ nổi bật)
         const codeDisplay = isUnknownCode 
-            ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold font-mono text-xs border border-red-200" title="Mã đề không hợp lệ">${r.exam_code || "Trống"}</span>`
-            : `<span class="font-bold text-slate-700">${r.exam_code}</span>`;
+            ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold font-mono text-xs border border-red-200" title="Mã đề không hợp lệ">${escapeHtml(r.exam_code || "Trống")}</span>`
+            : `<span class="font-bold text-slate-700">${escapeHtml(r.exam_code)}</span>`;
 
         tr.innerHTML = `
             <td class="px-4 py-3 text-center font-bold text-slate-600">${idx + 1}</td>
             <td class="px-4 py-3">${studentColumnHtml}</td>
-            <td class="px-4 py-3 text-center font-mono font-bold text-moet-600 text-xs">${r.student_sbd || "---"}</td>
+            <td class="px-4 py-3 text-center font-mono font-bold text-moet-600 text-xs">${escapeHtml(r.student_sbd || "---")}</td>
             <td class="px-4 py-3 text-center">${codeDisplay}</td>
             <td class="px-4 py-3 text-right font-medium text-slate-700">${r.score_part1.toFixed(2)}</td>
             <td class="px-4 py-3 text-right font-medium text-slate-700">${r.score_part2.toFixed(2)}</td>
@@ -1237,6 +1329,10 @@ document.addEventListener("click", (e) => {
     }
 });
 
+function deleteNote(localText) {
+    return cloudMode ? "Bài được bỏ khỏi danh sách này nhưng vẫn tra cứu và khôi phục được ở Lịch sử." : localText;
+}
+
 async function clearCurrentFilterResults() {
     const menu = document.getElementById("clear-dropdown-menu");
     if (menu) menu.classList.add("hidden");
@@ -1251,7 +1347,7 @@ async function clearCurrentFilterResults() {
     const descStr = filterDesc.length > 0 ? filterDesc.join(" ") : `tất cả các bài của ${currentGrade}`;
     const confirmed = await showConfirm({
         title: "Xác Nhận Xóa Bài Thi",
-        message: `Thầy/Cô có chắc chắn muốn xóa ${descStr} không?\nDữ liệu đã xóa không thể phục hồi.`,
+        message: `Thầy/Cô có chắc chắn muốn xóa ${descStr} không?\n${deleteNote("Dữ liệu đã xóa không thể phục hồi.")}`,
         confirmText: "Xóa Danh Sách",
         isDanger: true
     });
@@ -1279,7 +1375,7 @@ async function clearGradeResults() {
 
     const confirmed = await showConfirm({
         title: "Xóa Toàn Bộ Bài Thi Khối",
-        message: `Thầy/Cô có chắc chắn muốn xóa toàn bộ danh sách bài thi của ${currentGrade} không?\nThao tác này không thể hoàn tác!`,
+        message: `Thầy/Cô có chắc chắn muốn xóa toàn bộ danh sách bài thi của ${currentGrade} không?\n${deleteNote("Thao tác này không thể hoàn tác!")}`,
         confirmText: "Xóa Toàn Bộ Khối",
         isDanger: true
     });
@@ -1348,10 +1444,23 @@ async function deleteSingleResultDirect(resultId, event) {
 }
 
 // 5. Modal Soát Lỗi & Đổi Mã Đề (Chấm Lại Tức Thì)
-function openInspectorModal(resultId) {
+async function openInspectorModal(resultId) {
     const r = gradedResults.find(item => item.id === resultId);
     if (!r) return;
     currentModalResultId = resultId;
+
+    // Bản web: danh sách không kèm chi tiết từng câu, tải khi mở bài
+    if (cloudMode && !r.detailed_results) {
+        try {
+            const res = await fetch(`/api/results/${resultId}`);
+            if (!res.ok) throw new Error(`máy chủ báo lỗi ${res.status}`);
+            r.detailed_results = (await res.json()).detailed_results;
+        } catch (err) {
+            showAlert({ title: "Không Mở Được Bài Thi", message: String(err.message || err), type: "error" });
+            return;
+        }
+        if (currentModalResultId !== resultId) return; // đã bấm sang bài khác trong lúc tải
+    }
 
     const validCodes = Object.keys(examConfig.keys || {});
     const isUnknownCode = !validCodes.includes(r.exam_code);
@@ -1360,8 +1469,8 @@ function openInspectorModal(resultId) {
     
     document.getElementById("modal-student-sub").innerHTML = `
         <div class="flex items-center gap-3 mt-1.5 flex-wrap">
-            <span class="font-bold text-amber-300 text-xs">SBD: ${r.student_sbd || "---"}</span>
-            <span class="font-bold ${isUnknownCode ? 'bg-red-500 text-white px-1.5 py-0.5 rounded' : 'text-emerald-300'} text-xs">Mã đề: ${r.exam_code || "---"}</span>
+            <span class="font-bold text-amber-300 text-xs">SBD: ${escapeHtml(r.student_sbd || "---")}</span>
+            <span class="font-bold ${isUnknownCode ? 'bg-red-500 text-white px-1.5 py-0.5 rounded' : 'text-emerald-300'} text-xs">Mã đề: ${escapeHtml(r.exam_code || "---")}</span>
         </div>
     `;
 
@@ -1373,8 +1482,15 @@ function openInspectorModal(resultId) {
     document.getElementById("modal-p2-score").innerText = `Phần II (Đ/S): ${r.score_part2.toFixed(2)}đ`;
     document.getElementById("modal-p3-score").innerText = `Phần III (Số): ${r.score_part3.toFixed(2)}đ`;
 
-    if (r.annotated_image_url) {
-        document.getElementById("modal-img").src = r.annotated_image_url;
+    const sheetImage = r.annotated_image_url || sheetImages.get(r.id);
+    const imgEl = document.getElementById("modal-img");
+    const noImgEl = document.getElementById("modal-no-img");
+    imgEl.classList.toggle("hidden", !sheetImage);
+    noImgEl.classList.toggle("hidden", !!sheetImage);
+    if (sheetImage) {
+        imgEl.src = sheetImage;
+    } else {
+        imgEl.removeAttribute("src");
     }
 
     // Danh sách lỗi/cảnh báo
@@ -1501,8 +1617,8 @@ function openInspectorModal(resultId) {
             row.innerHTML = `
                 <div>
                     <span class="font-bold">Câu ${q.question_num} (Phần ${q.part}):</span>
-                    <span class="ml-2">Tô: <b>${ansText}</b></span>
-                    ${!q.is_correct ? `<span class="ml-2 text-slate-500">(Đ.Á: <b>${keyText}</b>)</span>` : ''}
+                    <span class="ml-2">Tô: <b>${escapeHtml(ansText)}</b></span>
+                    ${!q.is_correct ? `<span class="ml-2 text-slate-500">(Đ.Á: <b>${escapeHtml(keyText)}</b>)</span>` : ''}
                 </div>
                 <div class="font-bold">
                     +${q.score.toFixed(2)}đ
@@ -1534,6 +1650,7 @@ async function regradeFromModal() {
         });
         const data = await res.json();
         if (data.status === "success") {
+            sheetImages.delete(currentModalResultId); // ảnh cũ khoanh theo mã đề cũ, không còn đúng
             await fetchResults();
             openInspectorModal(currentModalResultId);
             showToast(`Đã chấm lại bài thi theo Mã đề ${targetCode} thành công!`, "success");

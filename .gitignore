@@ -93,3 +93,9 @@ app/data/access.json.tmp
 # ===============================
 app/data/warped/
 graphify-out/
+
+# ===============================
+# Vercel (thông tin liên kết dự án của từng máy)
+# ===============================
+.vercel/
+.env*

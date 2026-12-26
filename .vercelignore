@@ -1,0 +1,9 @@
+# Chỉ đưa lên Vercel code cần chạy. app/data và samples chứa dữ liệu học sinh: KHÔNG đưa lên.
+/*
+!/app
+!/pyproject.toml
+!/vercel.json
+app/data
+app/api/main.py
+app/api/access.py
+**/__pycache__

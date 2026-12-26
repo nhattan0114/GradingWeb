@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng nhập - Chấm Thi Trắc Nghiệm</title>
+    <link rel="stylesheet" href="/cloud.css">
+</head>
+<body class="center">
+    <form class="card narrow" id="login-form">
+        <h1>Chấm điểm trắc nghiệm</h1>
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" required autofocus>
+        <label for="password">Mật khẩu</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit" class="primary" id="submit-btn">Đăng nhập</button>
+        <p class="error" id="error" role="alert"></p>
+        <p class="muted">Tài khoản do người quản trị cấp. Quên mật khẩu, vui lòng liên hệ người quản trị.</p>
+    </form>
+    <script>
+        const form = document.getElementById("login-form");
+        const btn = document.getElementById("submit-btn");
+        const errBox = document.getElementById("error");
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            btn.disabled = true;
+            errBox.textContent = "";
+            try {
+                const res = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email: form.email.value, password: form.password.value }),
+                });
+                if (res.ok) { window.location.replace("/"); return; }
+                const data = await res.json().catch(() => ({}));
+                errBox.textContent = typeof data.detail === "string" ? data.detail : "Đăng nhập thất bại.";
+            } catch (err) {
+                errBox.textContent = "Không kết nối được máy chủ. Kiểm tra lại mạng.";
+            }
+            btn.disabled = false;
+        });
+    </script>
+</body>
+</html>

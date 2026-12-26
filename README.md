@@ -48,7 +48,9 @@ Hệ thống web tự động chấm điểm bài thi trắc nghiệm theo **m�
 GradingWeb/
 ├── app/
 │   ├── api/
-│   │   └── main.py                  # API endpoints FastAPI & router
+│   │   ├── main.py                  # API bản chạy trên máy / desktop (mã PIN, lưu file)
+│   │   ├── cloud.py                 # API bản web (đăng nhập, lưu Supabase)
+│   │   └── supabase_client.py       # Gọi Supabase Auth và Data API
 │   ├── core/
 │   │   ├── annotator.py             # Vẽ overlay kết quả lên ảnh bài thi
 │   │   ├── bubble_analyzer.py       # Phân tích độ đậm vùng tô ô tròn
@@ -56,6 +58,7 @@ GradingWeb/
 │   │   ├── models.py                # Pydantic models & data classes
 │   │   ├── pipeline.py              # Luồng xử lý OMR hoàn chỉnh
 │   │   ├── preprocessor.py          # Tiền xử lý ảnh & nắn góc phẳng
+│   │   ├── records.py               # Phân loại lỗi từng câu để lưu database
 │   │   ├── scorer.py                # Logic chấm điểm theo quy chế QM 2025
 │   │   └── template_qm2025.py       # Tọa độ hình học chuẩn mẫu QM 2025
 │   ├── data/
@@ -64,6 +67,8 @@ GradingWeb/
 │   └── static/
 │       ├── index.html               # Giao diện người dùng web
 │       └── app.js                   # Logic xử lý giao diện phía client
+├── supabase/migrations/             # Cấu trúc database
+├── vercel.json, pyproject.toml      # Cấu hình deploy bản web
 ├── samples/                         # Ảnh bài thi mẫu thực tế kiểm thử
 ├── tools/phone_access.ps1           # Kiểm tra / mở cổng 8000 cho điện thoại (setup_env, run_web gọi)
 ├── requirements.txt                 # Danh sách thư viện phụ thuộc
@@ -139,6 +144,7 @@ python run_server.py
 pip install -r requirements-dev.txt                # thư viện riêng cho test (một lần)
 python tests/test_scoring_rules.py                 # quy chế chấm điểm
 python tests/test_phone_access.py                  # đăng nhập PIN cho điện thoại
+python tests/test_cloud_api.py                     # bản web: đăng nhập, lưu bài (Supabase giả lập)
 python tests/regression/run_regression.py          # hồi quy trên bộ ảnh thật (cần thư mục ảnh D:/Ktra_GK)
 ```
 
@@ -166,6 +172,32 @@ Lệnh tương đương (PowerShell quyền Admin) nếu muốn làm tay:
 ```powershell
 New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
 ```
+
+---
+
+## ☁️ Bản web (Vercel + Supabase)
+
+Dùng được ở mọi nơi có mạng, đăng nhập bằng email và mật khẩu. Bản chạy trên máy và bản desktop vẫn hoạt động độc lập như cũ, hai bên không tự đồng bộ dữ liệu.
+
+- **Mỗi giáo viên một bộ dữ liệu riêng** (đáp án, đợt chấm, bài làm). Database tự chặn truy cập chéo bằng Row Level Security.
+- **Không lưu ảnh bài làm.** Ảnh đã khoanh chỉ xem được ngay sau khi chấm, đến khi tải lại trang.
+- **Xoá bài** ở trang chấm chỉ bỏ khỏi danh sách; muốn xoá hẳn thì vào **Lịch sử**.
+
+**Dữ liệu được lưu:**
+
+| Bảng | Nội dung |
+| --- | --- |
+| `exam_configs` | Đáp án và thang điểm đang dùng của từng khối |
+| `grading_batches` | Đợt chấm: môn, kỳ thi, năm học, tên đợt, ngày chấm, đáp án lúc chấm |
+| `graded_sheets` | Mỗi bài: SBD, mã đề (máy đọc và sau khi sửa), điểm từng phần, số câu đúng, sai, bỏ trống |
+| `sheet_answers` | Từng câu: bài làm, đáp án, điểm, loại lỗi và mô tả lỗi |
+| `v_cau_sai` | View gộp mọi câu sai kèm SBD và đợt chấm, tiện xem trong Supabase |
+
+**Thêm giáo viên:** Supabase → *Authentication → Users → Add user → Create new user*, nhập email, mật khẩu tạm và bật *Auto Confirm User*. Giáo viên tự đổi mật khẩu ở trang **Tài khoản**. Phải tắt *Allow new users to sign up* trong *Authentication → Sign In / Providers*.
+
+**Deploy lại sau khi sửa code:** `npx vercel deploy --prod`. File `.vercelignore` giữ `app/data` và `samples` (dữ liệu học sinh) không bị đưa lên.
+
+**Biến môi trường trên Vercel:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. Không cần và không nên thêm khoá `service_role`.
 
 ---
 
