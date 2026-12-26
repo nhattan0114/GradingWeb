@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tài khoản - Chấm Thi Trắc Nghiệm</title>
+    <link rel="stylesheet" href="/cloud.css">
+</head>
+<body>
+    <header><h1>Tài khoản</h1><a href="/">Về trang chấm bài</a></header>
+    <main class="narrow">
+        <section class="card">
+            <p>Đang đăng nhập: <b id="email">...</b></p>
+            <button type="button" id="logout">Đăng xuất</button>
+        </section>
+        <form class="card" id="pw-form">
+            <h2>Đổi mật khẩu</h2>
+            <input id="pw-user" type="email" autocomplete="username" hidden>
+            <label for="current">Mật khẩu hiện tại</label>
+            <input id="current" type="password" autocomplete="current-password" required>
+            <label for="new1">Mật khẩu mới (ít nhất 8 ký tự)</label>
+            <input id="new1" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+            <label for="new2">Nhập lại mật khẩu mới</label>
+            <input id="new2" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+            <button type="submit" class="primary">Đổi mật khẩu</button>
+            <p id="message" role="status"></p>
+        </form>
+    </main>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const toLogin = () => window.location.replace("/cloud-login.html");
+
+        fetch("/api/grades").then(async (res) => {
+            if (res.status === 401) return toLogin();
+            const email = (await res.json()).email || "";
+            $("email").textContent = email;
+            $("pw-user").value = email;
+        });
+
+        $("logout").onclick = async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            toLogin();
+        };
+
+        $("pw-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const msg = $("message");
+            msg.className = "error";
+            if ($("new1").value !== $("new2").value) {
+                msg.textContent = "Hai lần nhập mật khẩu mới không giống nhau.";
+                return;
+            }
+            const res = await fetch("/api/auth/change-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ current_password: $("current").value, new_password: $("new1").value }),
+            });
+            if (res.status === 401) return toLogin();
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                msg.className = "ok";
+                msg.textContent = "Đã đổi mật khẩu.";
+                e.target.reset();
+            } else {
+                msg.textContent = typeof data.detail === "string" ? data.detail : "Không đổi được mật khẩu.";
+            }
+        });
+    </script>
+</body>
+</html>

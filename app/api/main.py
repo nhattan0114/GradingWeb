@@ -28,9 +28,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.core.models import ExamConfig, ExamKey, StudentGradedResult
+from app.core.models import ExamConfig, StudentGradedResult
 from app.core.pipeline import OMRGradingPipeline
-from app.core.scorer import grade_student_exam
+from app.core.default_configs import GRADES, default_configs
+from app.core.regrade import regrade_result
 from app.core.template_qm2025 import generate_blank_qm2025_sheet
 from app.api import access as access_mod
 from app.api.access import AccessManager, qr_svg
@@ -86,133 +87,9 @@ pipeline = OMRGradingPipeline()
 # =============================================================================
 # CẤU HÌNH ĐỀ THI VÀ MA TRẬN ĐÁP ÁN THEO KHỐI (10, 11, 12)
 # =============================================================================
-GRADES = ["Khối 10", "Khối 11", "Khối 12"]
 current_grade: str = "Khối 10"
 
-# Đáp án mặc định cho các mã đề 201..204 của bộ đề mẫu
-default_keys_201_204 = {
-    "201": ExamKey(
-        exam_code="201",
-        part1={
-            "1": "A", "2": "C", "3": "A", "4": "A", "5": "A", "6": "C",
-            "7": "B", "8": "B", "9": "D", "10": "B", "11": "C", "12": "D"
-        },
-        part2={
-            "1": {"a": True, "b": True, "c": False, "d": False},
-            "2": {"a": False, "b": False, "c": True, "d": True}
-        },
-        part3={
-            "1": "4", "2": "1", "3": "6,5", "4": "3"
-        }
-    ),
-    "202": ExamKey(
-        exam_code="202",
-        part1={
-            "1": "B", "2": "B", "3": "D", "4": "D", "5": "A", "6": "C",
-            "7": "B", "8": "C", "9": "D", "10": "C", "11": "A", "12": "D"
-        },
-        part2={
-            "1": {"a": False, "b": True, "c": True, "d": False},
-            "2": {"a": False, "b": True, "c": False, "d": True}
-        },
-        part3={
-            "1": "14", "2": "0,5", "3": "8,5", "4": "1,5"
-        }
-    ),
-    "203": ExamKey(
-        exam_code="203",
-        part1={
-            "1": "C", "2": "A", "3": "C", "4": "B", "5": "B", "6": "D",
-            "7": "A", "8": "A", "9": "A", "10": "B", "11": "D", "12": "C"
-        },
-        part2={
-            "1": {"a": False, "b": False, "c": True, "d": True},
-            "2": {"a": True, "b": True, "c": False, "d": False}
-        },
-        part3={
-            "1": "6,5", "2": "3", "3": "4", "4": "1"
-        }
-    ),
-    "204": ExamKey(
-        exam_code="204",
-        part1={
-            "1": "B", "2": "D", "3": "C", "4": "C", "5": "C", "6": "D",
-            "7": "B", "8": "D", "9": "A", "10": "B", "11": "D", "12": "A"
-        },
-        part2={
-            "1": {"a": False, "b": True, "c": False, "d": True},
-            "2": {"a": False, "b": True, "c": True, "d": False}
-        },
-        part3={
-            "1": "8,5", "2": "1,5", "3": "14", "4": "0,5"
-        }
-    )
-}
-
-configs_by_grade: Dict[str, ExamConfig] = {
-    "Khối 10": ExamConfig(
-        exam_id="vat_li_10_gk1",
-        grade_level="Khối 10",
-        subject_name="Vật lí 10",
-        exam_name="Giữa học kì I",
-        academic_year="2026 - 2027",
-        school_name="Trường THPT Quế Sơn",
-        enable_handwriting_ocr=False,
-        part1_num_questions=12,
-        part1_max_score=3.0,
-        part2_num_questions=2,
-        part2_max_score=2.0,
-        part3_num_questions=4,
-        part3_max_score=2.0,
-        keys=default_keys_201_204
-    ),
-    "Khối 11": ExamConfig(
-        exam_id="vat_li_11_gk1",
-        grade_level="Khối 11",
-        subject_name="Vật lí 11",
-        exam_name="Giữa học kì I",
-        academic_year="2026 - 2027",
-        school_name="Trường THPT Quế Sơn",
-        enable_handwriting_ocr=False,
-        part1_num_questions=12,
-        part1_max_score=3.0,
-        part2_num_questions=2,
-        part2_max_score=2.0,
-        part3_num_questions=4,
-        part3_max_score=2.0,
-        keys={
-            "101": ExamKey(
-                exam_code="101",
-                part1={"1": "A", "2": "B", "3": "C", "4": "D", "5": "A", "6": "B", "7": "C", "8": "D", "9": "A", "10": "B", "11": "C", "12": "D"},
-                part2={"1": {"a": True, "b": False, "c": True, "d": False}, "2": {"a": False, "b": True, "c": False, "d": True}},
-                part3={"1": "12", "2": "3,5", "3": "0,8", "4": "25"}
-            )
-        }
-    ),
-    "Khối 12": ExamConfig(
-        exam_id="vat_li_12_gk1",
-        grade_level="Khối 12",
-        subject_name="Vật lí 12",
-        exam_name="Giữa học kì I",
-        academic_year="2026 - 2027",
-        school_name="Trường THPT Quế Sơn",
-        enable_handwriting_ocr=False,
-        part1_num_questions=12,
-        part1_max_score=3.0,
-        part2_num_questions=2,
-        part2_max_score=2.0,
-        part3_num_questions=4,
-        part3_max_score=2.0,
-        keys={
-            "301": ExamKey(
-                exam_code="301",
-                part1={"1": "A", "2": "C", "3": "D", "4": "B", "5": "B", "6": "C", "7": "A", "8": "D", "9": "C", "10": "A", "11": "B", "12": "D"},
-                part2={"1": {"a": False, "b": True, "c": True, "d": False}, "2": {"a": True, "b": False, "c": True, "d": False}},
-                part3={"1": "4", "2": "2,5", "3": "100", "4": "1,2"}
-            )
-        }
-    )
-}
+configs_by_grade: Dict[str, ExamConfig] = default_configs()
 
 current_config: ExamConfig = configs_by_grade[current_grade]
 
@@ -482,42 +359,7 @@ def regrade_student_result(result_id: str, new_exam_code: str = Form(...), grade
     if target_code not in active_cfg.keys:
         raise HTTPException(status_code=400, detail=f"Mã đề {target_code} chưa được cấu hình đáp án trong {g_name}.")
 
-    raw = r.raw_answers or {}
-    p1 = raw.get("p1", {})
-    p2 = raw.get("p2", {})
-    p3 = raw.get("p3", {})
-    # Giữ lại cờ từng câu (tô đúp, vết tẩy, SBD...) đã phát hiện lúc chấm lần đầu
-    regrade_flags = dict(raw.get("flags") or {})
-    regrade_flags["CHẤM_LẠI"] = f"Đã chuyển sang mã đề {target_code}"
-    md = raw.get("marker_detector") or {}
-    if md.get("method") == "opencv_fallback":
-        grid_reason = (md.get("grid") or {}).get("reason", "")
-        regrade_flags["MARKER_FALLBACK"] = (
-            f"Định vị OpenCV dự phòng (không khớp được lưới mốc: {grid_reason}; "
-            f"căn chỉnh {md.get('tps_anchors', 0)} mốc)"
-        )
-
-    regraded = grade_student_exam(
-        student_id=r.id,
-        file_name=r.file_name,
-        detected_sbd=r.student_sbd,
-        detected_exam_code=target_code,
-        detected_p1=p1,
-        detected_p2=p2,
-        detected_p3=p3,
-        flags=regrade_flags,
-        config=active_cfg,
-        annotated_image_url=r.annotated_image_url,
-        invalid_answers=raw.get("invalid"),
-    )
-    regraded.grade_level = g_name
-    regraded.name_thumb = r.name_thumb
-    regraded.class_thumb = r.class_thumb
-    regraded.sbd_thumb = r.sbd_thumb
-    regraded.student_name = r.student_name
-    regraded.student_class = r.student_class
-    regraded.raw_answers = raw
-    regraded.raw_answers["corrected_code"] = target_code
+    regraded = regrade_result(r, target_code, active_cfg, g_name)
 
     warped_path = os.path.join(WARPED_DIR, f"{result_id}.jpg")
     if os.path.exists(warped_path):

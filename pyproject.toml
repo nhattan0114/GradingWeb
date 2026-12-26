@@ -1,0 +1,16 @@
+# Chỉ dùng cho bản web trên Vercel. Chạy trên máy và bản desktop vẫn dùng requirements.txt.
+[project]
+name = "gradingweb"
+version = "2.2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165,<1",
+    "httpx>=0.28,<1",
+    "numpy>=2.0,<3",
+    "opencv-python-headless>=5.1,<6",
+    "pydantic>=2.0,<3",
+    "python-multipart>=0.0.20",
+]
+
+[tool.vercel]
+entrypoint = "app.api.cloud:app"

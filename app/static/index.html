@@ -132,6 +132,10 @@
                     <i data-lucide="smartphone" class="w-4 h-4 text-amber-300"></i>
                     Điện thoại
                 </button>
+
+                <!-- Chỉ hiện ở bản web có đăng nhập -->
+                <a href="/history.html" class="cloud-only hidden px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl text-xs font-bold transition">Lịch sử</a>
+                <a href="/account.html" id="account-link" class="cloud-only hidden px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl text-xs font-bold transition">Tài khoản</a>
             </div>
         </div>
 
@@ -198,6 +202,11 @@
                         </select>
                     </div>
                 </div>
+                <label class="cloud-only hidden block text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+                    <span class="font-bold text-slate-700">Tên đợt chấm (không bắt buộc):</span>
+                    <input type="text" id="upload-batch-label" maxlength="120" placeholder="vd: Lớp 10/1, phòng 3" class="mt-1.5 w-full sm:max-w-md px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-moet-600">
+                    <span class="block mt-1 text-slate-500">Bài cùng đề thi, cùng ngày và cùng tên được gom vào một đợt chấm.</span>
+                </label>
 
                 <!-- Progress Bar -->
                 <div id="progress-container" class="hidden mt-4 space-y-2">
@@ -611,6 +620,7 @@
                     </div>
                     <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-100 flex items-center justify-center max-h-[580px]">
                         <img id="modal-img" src="" alt="Ảnh bài thi" class="w-full h-auto object-contain">
+                        <p id="modal-no-img" class="hidden p-8 text-center text-sm text-slate-500">Không có ảnh để hiển thị. Bản web không lưu ảnh bài làm: ảnh chỉ xem được ngay sau khi chấm, đến khi tải lại trang hoặc chấm lại.</p>
                     </div>
                 </div>
 
@@ -751,7 +761,7 @@
     </dialog>
 
     <!-- App JS (kèm query param chống cache trình duyệt) -->
-    <script src="/app.js?v=20261211_phone"></script>
+    <script src="/app.js?v=20261227_cloud"></script>
     <script>
         lucide.createIcons();
     </script>
