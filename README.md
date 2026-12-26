@@ -199,6 +199,31 @@ Dùng được ở mọi nơi có mạng, đăng nhập bằng email và mật k
 
 **Biến môi trường trên Vercel:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. Không cần và không nên thêm khoá `service_role`.
 
+### Khôi phục khi Supabase bị tạm dừng
+
+Supabase gói miễn phí tự tạm dừng dự án nếu có quá ít hoạt động trong 7 ngày (hay gặp vào dịp nghỉ hè, nghỉ Tết). Chủ tài khoản nhận email cảnh báo khoảng 1 tuần trước khi bị dừng, và một email nữa khi đã dừng.
+
+**Dấu hiệu:** trang web vẫn mở được nhưng không đăng nhập được, báo *"Không kết nối được cơ sở dữ liệu"*.
+
+**Cách khôi phục** (cần tài khoản quản trị Supabase):
+1. Mở [Supabase Dashboard](https://supabase.com/dashboard/organizations) và đăng nhập.
+2. Chọn tổ chức, rồi chọn dự án **gradingweb** (đang ghi *Paused*).
+3. Bấm **Resume project** và xác nhận.
+4. Đợi dự án hoạt động lại rồi tải lại trang web. Dữ liệu, tài khoản và cài đặt được giữ nguyên; không cần deploy lại.
+
+**Thời hạn:** chỉ khôi phục được bằng nút này trong vòng **1 năm** kể từ khi bị dừng.
+
+**Để không bị dừng:** khi nhận email cảnh báo, mở dự án trong Supabase Dashboard hoặc dùng trang web như bình thường (thường vài lượt mỗi ngày trong tuần là đủ). Gói trả phí không bị tạm dừng. Chi tiết: [tài liệu của Supabase](https://supabase.com/docs/guides/platform/free-project-pausing).
+
+### Tự động deploy khi push lên GitHub (tuỳ chọn)
+
+Nếu Vercel chưa liên kết với GitHub, mỗi lần sửa code phải tự chạy lệnh deploy ở trên. Để tự động:
+1. Trên Vercel, mở dự án **gradingweb** → *Settings → Git* → chọn **GitHub**.
+2. Cấp quyền cho ứng dụng Vercel trên tài khoản GitHub chứa repo, chỉ cần chọn repo **GradingWeb**.
+3. Bấm **Connect** ở repo **GradingWeb**.
+
+Sau đó mỗi lần push lên `main`, Vercel tự cập nhật trang web; push lên nhánh khác tạo bản xem thử.
+
 ---
 
 ## 🖥️ Bản Desktop (bấm đúp là dùng, không cần cài Python)

@@ -133,8 +133,8 @@ def login(body: Login):
     except SupabaseError as e:
         if e.status == 429:
             return JSONResponse({"detail": "Thử quá nhiều lần. Vui lòng đợi vài phút."}, 429)
-        if e.status == 503:
-            raise
+        if e.status >= 500:  # Supabase đang tạm dừng hoặc gặp sự cố, không phải sai mật khẩu
+            raise SupabaseError(503, "Không kết nối được cơ sở dữ liệu. Nếu lỗi kéo dài, hãy báo người quản trị.")
         return JSONResponse({"detail": "Email hoặc mật khẩu không đúng."}, 401)
     resp = JSONResponse({"status": "success"})
     _set_session(resp, session)

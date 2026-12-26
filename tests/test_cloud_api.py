@@ -87,6 +87,12 @@ def test_login():
     assert c.get("/api/grades").json()["email"] == "gv@example.test"
 
 
+def test_paused_database_is_not_reported_as_wrong_password():
+    c = client(lambda req: httpx.Response(540, text="paused"), logged_in=False)
+    r = c.post("/api/auth/login", json={"email": "gv@example.test", "password": "dung"})
+    assert r.status_code == 503 and "cơ sở dữ liệu" in r.json()["detail"]
+
+
 def test_expired_session_is_refreshed_or_rejected():
     fake = FakeSupabase()
     r = client(fake, ttl=-10).get("/api/results")
