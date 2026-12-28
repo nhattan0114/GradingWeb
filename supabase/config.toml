@@ -1,0 +1,5 @@
+project_id = "ecizrflgiyakbohgxuot"
+
+# Hàm tự kiểm tra người gọi: CAPTCHA cho form công khai, mã bí mật cho Telegram.
+[functions.account-requests]
+verify_jwt = false

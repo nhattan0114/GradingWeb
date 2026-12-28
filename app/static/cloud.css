@@ -11,8 +11,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 16px; display: grid; gap
 .narrow { max-width: 420px; width: 100%; }
 .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; min-width: 0; }
 label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
-input, select { width: 100%; padding: 9px 11px; font: inherit; color: inherit; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; }
-:is(input, select, button, a):focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
+input, select, textarea { width: 100%; padding: 9px 11px; font: inherit; color: inherit; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; }
+:is(input, select, textarea, button, a):focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
 button { padding: 8px 14px; font: inherit; font-weight: 600; color: #154678; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer; }
 button:hover { background: #f1f5f9; }
 button:disabled { opacity: .5; cursor: default; }
@@ -31,3 +31,7 @@ dialog { width: min(860px, calc(100vw - 24px)); max-height: 90vh; border: 0; bor
 dialog::backdrop { background: rgb(15 23 42 / .55); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 14px; }
 dt { color: #64748b; } dd { margin: 0; overflow-wrap: anywhere; }
+textarea { resize: vertical; min-height: 76px; }
+.links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin: 14px 0 0; font-size: 14px; }
+.links a { color: #154678; }
+.captcha { margin-top: 14px; }

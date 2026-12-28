@@ -15,7 +15,7 @@
         <input id="password" name="password" type="password" autocomplete="current-password" required>
         <button type="submit" class="primary" id="submit-btn">Đăng nhập</button>
         <p class="error" id="error" role="alert"></p>
-        <p class="muted">Tài khoản do người quản trị cấp. Quên mật khẩu, vui lòng liên hệ người quản trị.</p>
+        <p class="links"><a href="/request-account.html">Yêu cầu tài khoản</a><a href="/forgot-password.html">Quên mật khẩu</a></p>
     </form>
     <script>
         const form = document.getElementById("login-form");
@@ -31,7 +31,7 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ email: form.email.value, password: form.password.value }),
                 });
-                if (res.ok) { window.location.replace("/"); return; }
+                if (res.ok) { sessionStorage.setItem("gw_tab", "1"); window.location.replace("/"); return; }
                 const data = await res.json().catch(() => ({}));
                 errBox.textContent = typeof data.detail === "string" ? data.detail : "Đăng nhập thất bại.";
             } catch (err) {
