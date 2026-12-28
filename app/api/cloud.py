@@ -8,14 +8,14 @@ Khác bản chạy trên máy (app/api/main.py):
 - "Xoá" chỉ bỏ bài khỏi danh sách đang chấm; bài vẫn tra cứu được ở trang Lịch sử,
   và chỉ bị xoá hẳn khi giáo viên xoá tại đó.
 
-Biến môi trường: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY.
+Biến môi trường: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, TURNSTILE_SITE_KEY (CAPTCHA, khoá công khai).
 """
 
 import os
 import time
 import uuid
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -32,9 +32,16 @@ from app.core.records import to_rows
 from app.core.regrade import regrade_result
 
 ACCESS_COOKIE, REFRESH_COOKIE, GRADE_COOKIE = "gw_at", "gw_rt", "gw_grade"
-COOKIE_MAX_AGE = 30 * 24 * 3600
+WEB_COOKIE = "gw_web"  # không bí mật: báo cho session-guard.js biết đây là phiên của bản web
+GRADE_MAX_AGE = 30 * 24 * 3600
 LOGIN_PAGE = "/cloud-login.html"
-PUBLIC_PATHS = {LOGIN_PAGE, "/cloud.css", "/api/auth/login", "/api/auth/logout", "/favicon.ico"}
+PUBLIC_PATHS = {
+    LOGIN_PAGE, "/request-account.html", "/forgot-password.html", "/set-password.html",
+    "/cloud.css", "/public-form.js", "/favicon.ico",
+    "/api/auth/login", "/api/auth/logout", "/api/auth/public-config",
+    "/api/auth/request-account", "/api/auth/forgot-password", "/api/auth/set-password",
+}
+SETUP_COOKIE, SETUP_PATH = "gw_setup", "/api/auth/set-password"
 INVALID_CODES = ("INVALID", "SAI_MA_DE")
 HISTORY_PAGE = 50
 
@@ -54,14 +61,17 @@ app.state.supabase = Supabase.from_env()
 # PHIÊN ĐĂNG NHẬP
 # =============================================================================
 def _set_session(resp, session: Dict[str, Any]) -> None:
-    opts = dict(max_age=COOKIE_MAX_AGE, httponly=True, samesite="lax", secure=bool(os.environ.get("VERCEL")))
+    # Không đặt max_age: cookie mất khi đóng trình duyệt. Đóng hết tab thì session-guard.js đăng xuất.
+    opts = dict(httponly=True, samesite="lax", secure=bool(os.environ.get("VERCEL")))
     resp.set_cookie(ACCESS_COOKIE, session["access_token"], **opts)
     resp.set_cookie(REFRESH_COOKIE, session["refresh_token"], **opts)
+    resp.set_cookie(WEB_COOKIE, "1", **{**opts, "httponly": False})
 
 
 def _clear_session(resp) -> None:
     resp.delete_cookie(ACCESS_COOKIE)
     resp.delete_cookie(REFRESH_COOKIE)
+    resp.delete_cookie(WEB_COOKIE)
 
 
 def _login_required(request: Request):
@@ -175,6 +185,97 @@ def change_password(body: ChangePassword, request: Request):
 
 
 # =============================================================================
+# YÊU CẦU TÀI KHOẢN, QUÊN MẬT KHẨU, ĐẶT MẬT KHẨU TỪ LINK TRONG EMAIL
+# =============================================================================
+class AccountRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=100)
+    school: str = Field(min_length=1, max_length=150)
+    email: str = Field(min_length=3, max_length=254)
+    phone: str = Field(default="", max_length=30)
+    message: str = Field(default="", max_length=500)
+    captcha: str = Field(max_length=2048)
+
+
+class ForgotPassword(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    captcha: str = Field(max_length=2048)
+
+
+class SetPassword(BaseModel):
+    type: Literal["invite", "recovery"]
+    token_hash: str = Field(min_length=10, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    new_password: str = Field(min_length=8, max_length=72)
+
+
+PUBLIC_FORM_ERRORS = {
+    "invalid_input": (400, "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại, nhất là email."),
+    "captcha_failed": (400, "Chưa xác minh được bạn không phải robot. Vui lòng thử lại."),
+    "too_many": (429, "Đang có quá nhiều yêu cầu. Vui lòng thử lại sau một giờ."),
+}
+
+
+def _public_form(action: str, body: BaseModel):
+    try:
+        app.state.supabase.account_request(action, body.model_dump())
+    except SupabaseError as e:
+        status, detail = PUBLIC_FORM_ERRORS.get(e.code, (503, "Chưa gửi được yêu cầu. Vui lòng thử lại sau."))
+        raise HTTPException(status, detail)
+    return {"status": "success"}
+
+
+@app.get("/api/auth/public-config")
+def public_config():
+    return {"turnstile_site_key": os.environ.get("TURNSTILE_SITE_KEY", "")}
+
+
+@app.post("/api/auth/request-account")
+def request_account(body: AccountRequest):
+    return _public_form("request", body)
+
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(body: ForgotPassword):
+    return _public_form("forgot", body)
+
+
+@app.post(SETUP_PATH)
+def set_password_from_link(body: SetPassword, request: Request):
+    """
+    Link trong email chỉ đổi được một lần. Nếu đổi xong mà mật khẩu bị từ chối (quá yếu), giữ phiên vừa nhận
+    trong cookie ngắn hạn gắn với đúng link đó, để người dùng nhập lại mà không phải xin link mới.
+    """
+    link, _, saved = request.cookies.get(SETUP_COOKIE, "").partition("|")
+    if saved and link == body.token_hash:
+        access, _, refresh_token = saved.partition("|")
+        session = {"access_token": access, "refresh_token": refresh_token}
+    else:
+        try:
+            session = app.state.supabase.verify_link(body.type, body.token_hash)
+        except SupabaseError as e:
+            if e.status == 429 or e.status >= 500:
+                raise HTTPException(503, "Chưa kết nối được máy chủ. Vui lòng thử lại sau vài phút.")
+            raise HTTPException(400, "Liên kết đã hết hạn hoặc đã được dùng. Hãy bấm “Quên mật khẩu” để nhận liên kết mới.")
+    try:
+        app.state.supabase.set_password(session["access_token"], body.new_password)
+    except SupabaseError as e:
+        if e.code == "weak_password":
+            status, detail = 400, "Mật khẩu quá yếu. Vui lòng chọn mật khẩu khác."
+        elif e.code == "same_password":
+            status, detail = 400, "Mật khẩu mới trùng mật khẩu cũ. Vui lòng chọn mật khẩu khác."
+        else:
+            status, detail = 503, "Chưa đặt được mật khẩu. Vui lòng thử lại."
+        resp = JSONResponse({"detail": detail}, status)
+        resp.set_cookie(SETUP_COOKIE, f"{body.token_hash}|{session['access_token']}|{session['refresh_token']}",
+                        max_age=600, path=SETUP_PATH, httponly=True, samesite="strict",
+                        secure=bool(os.environ.get("VERCEL")))
+        return resp
+    resp = JSONResponse({"status": "success"})
+    resp.delete_cookie(SETUP_COOKIE, path=SETUP_PATH)
+    _set_session(resp, session)
+    return resp
+
+
+# =============================================================================
 # TIỆN ÍCH
 # =============================================================================
 def _grade(value: Optional[str], request: Optional[Request] = None) -> str:
@@ -257,7 +358,7 @@ def select_grade(request: Request, grade: str = Form(...)):
     resp_body = {"status": "success", "current_grade": g,
                  "config": _load_config(request.state.token, g).model_dump()}
     resp = JSONResponse(resp_body)
-    resp.set_cookie(GRADE_COOKIE, g.split()[-1], max_age=COOKIE_MAX_AGE, samesite="lax", httponly=True)
+    resp.set_cookie(GRADE_COOKIE, g.split()[-1], max_age=GRADE_MAX_AGE, samesite="lax", httponly=True)
     return resp
 
 

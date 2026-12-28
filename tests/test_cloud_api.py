@@ -83,7 +83,9 @@ def test_login():
     assert c.post("/api/auth/login", json={"email": "gv@example.test", "password": "sai"}).status_code == 401
     r = c.post("/api/auth/login", json={"email": "gv@example.test", "password": "dung"})
     assert r.status_code == 200
-    assert all("HttpOnly" in h and "SameSite=lax" in h for h in r.headers.get_list("set-cookie"))
+    cookies = r.headers.get_list("set-cookie")
+    assert all("SameSite=lax" in h and "Max-Age" not in h for h in cookies)  # đóng trình duyệt là hết phiên
+    assert all("HttpOnly" in h for h in cookies if not h.startswith(cloud.WEB_COOKIE + "="))
     assert c.get("/api/grades").json()["email"] == "gv@example.test"
 
 
@@ -166,6 +168,52 @@ def test_error_classification():
         assert classify_error(q, invalid)[0] == expected, (q, invalid)
     text = classify_error(question(2, {"a": True, "b": True}, key), {})[1]
     assert text == "Đúng 1/4 ý; ý b: tô Đ (đáp án S); ý c: bỏ trống (đáp án Đ); ý d: bỏ trống (đáp án S)"
+
+
+def test_public_account_pages_and_forms():
+    seen = []
+
+    def fake(req):
+        seen.append((req.url.path, json.loads(req.content)))
+        return httpx.Response(400, json={"code": "captcha_failed"}) if seen[-1][1]["captcha"] == "sai" \
+            else httpx.Response(200, json={"status": "ok"})
+
+    c = client(fake, logged_in=False)
+    for page in ("request-account", "forgot-password", "set-password"):
+        assert c.get(f"/{page}.html", follow_redirects=False).status_code == 200
+    assert c.get("/api/auth/public-config").status_code == 200
+    form = {"full_name": "A", "school": "B", "email": "a@example.test", "captcha": "dung"}
+    assert c.post("/api/auth/request-account", json=form).status_code == 200
+    assert seen[0][0] == "/functions/v1/account-requests/request"
+    r = c.post("/api/auth/request-account", json={**form, "captcha": "sai"})
+    assert r.status_code == 400 and "robot" in r.json()["detail"]
+    assert c.post("/api/auth/forgot-password", json={"email": "a@example.test", "captcha": "x"}).status_code == 200
+
+
+def test_set_password_from_email_link():
+    verified = []
+
+    def fake(req):
+        body = json.loads(req.content)
+        if req.url.path == "/auth/v1/verify":
+            verified.append(body)
+            if len(verified) > 1:  # link chỉ dùng được một lần
+                return httpx.Response(403, json={"error_code": "otp_expired"})
+            return httpx.Response(200, json={"access_token": make_jwt(3600), "refresh_token": "r"})
+        if body["password"] == "matkhauyeu":
+            return httpx.Response(422, json={"error_code": "weak_password"})
+        return httpx.Response(200, json={})
+
+    c = client(fake, logged_in=False)
+    body = {"type": "invite", "token_hash": "a" * 40, "new_password": "matkhauyeu"}
+    r = c.post("/api/auth/set-password", json=body)
+    assert r.status_code == 400 and "yếu" in r.json()["detail"] and cloud.ACCESS_COOKIE not in c.cookies
+    # link khác không được dùng ké phiên đang giữ
+    assert c.post("/api/auth/set-password", json={**body, "token_hash": "b" * 40}).status_code == 400
+    r = c.post("/api/auth/set-password", json={**body, "new_password": "mat khau tot"})
+    assert r.status_code == 200 and len(verified) == 2 and cloud.ACCESS_COOKIE in c.cookies
+    assert c.post("/api/auth/set-password", json=body).status_code == 400  # link đã dùng
+    assert c.post("/api/auth/set-password", json={**body, "type": "signup"}).status_code == 422
 
 
 if __name__ == "__main__":

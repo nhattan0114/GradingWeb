@@ -180,6 +180,7 @@ New-NetFirewallRule -DisplayName "GradingWeb port 8000" -Direction Inbound -Prot
 Dùng được ở mọi nơi có mạng, đăng nhập bằng email và mật khẩu. Bản chạy trên máy và bản desktop vẫn hoạt động độc lập như cũ, hai bên không tự đồng bộ dữ liệu.
 
 - **Mỗi giáo viên một bộ dữ liệu riêng** (đáp án, đợt chấm, bài làm). Database tự chặn truy cập chéo bằng Row Level Security.
+- **Đóng hết các tab là phải đăng nhập lại.** Mở thêm tab khi còn tab khác đang mở thì không cần.
 - **Không lưu ảnh bài làm.** Ảnh đã khoanh chỉ xem được ngay sau khi chấm, đến khi tải lại trang.
 - **Xoá bài** ở trang chấm chỉ bỏ khỏi danh sách; muốn xoá hẳn thì vào **Lịch sử**.
 
@@ -193,11 +194,28 @@ Dùng được ở mọi nơi có mạng, đăng nhập bằng email và mật k
 | `sheet_answers` | Từng câu: bài làm, đáp án, điểm, loại lỗi và mô tả lỗi |
 | `v_cau_sai` | View gộp mọi câu sai kèm SBD và đợt chấm, tiện xem trong Supabase |
 
-**Thêm giáo viên:** Supabase → *Authentication → Users → Add user → Create new user*, nhập email, mật khẩu tạm và bật *Auto Confirm User*. Giáo viên tự đổi mật khẩu ở trang **Tài khoản**. Phải tắt *Allow new users to sign up* trong *Authentication → Sign In / Providers*.
+**Thêm giáo viên:** người dùng bấm **Yêu cầu tài khoản** ở trang đăng nhập, quản trị viên bấm **Duyệt** trong Telegram, hệ thống tự tạo tài khoản và gửi email mời để người dùng tự đặt mật khẩu. Cài đặt một lần theo mục *Duyệt tài khoản qua Telegram* bên dưới. Vẫn có thể thêm tay: Supabase → *Authentication → Users → Add user*. Phải tắt *Allow new users to sign up* trong *Authentication → Sign In / Providers*.
 
 **Deploy lại sau khi sửa code:** `npx vercel deploy --prod`. File `.vercelignore` giữ `app/data` và `samples` (dữ liệu học sinh) không bị đưa lên.
 
-**Biến môi trường trên Vercel:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. Không cần và không nên thêm khoá `service_role`.
+**Biến môi trường trên Vercel:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `TURNSTILE_SITE_KEY`. Không thêm khoá quản trị (`service_role` / `sb_secret_...`): khoá này chỉ dùng trong Edge Function của Supabase.
+
+### Duyệt tài khoản qua Telegram (cài một lần)
+
+Các giá trị ghi *(bí mật)* chỉ dán vào đúng ô trong Supabase, không gửi qua chat và không đưa vào mã nguồn.
+
+1. **Bot Telegram:** nhắn `/newbot` cho **@BotFather**, đặt tên, lấy *bot token (bí mật)*. Mở bot vừa tạo và bấm **Start**.
+2. **CAPTCHA:** [Cloudflare Dashboard](https://dash.cloudflare.com/) → *Turnstile* → thêm widget cho tên miền `gradingweb.vercel.app`, lấy *site key* (công khai) và *secret key (bí mật)*.
+3. **Mật khẩu ứng dụng Gmail:** bật xác minh 2 bước, rồi tạo tại [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) *(bí mật)*.
+4. **Supabase → Edge Functions → Secrets:** thêm `TELEGRAM_BOT_TOKEN` và `TURNSTILE_SECRET_KEY`.
+5. **Supabase → Authentication → Emails → SMTP Settings:** bật *Custom SMTP*; host `smtp.gmail.com`, port `465`, username và sender email là địa chỉ Gmail, password là mật khẩu ứng dụng.
+6. **Supabase → Authentication → Emails → Templates:** dán `supabase/templates/invite.html` vào *Invite user* và `supabase/templates/recovery.html` vào *Reset password* (tên mẫu có thể hơi khác).
+7. **Supabase → Authentication → URL Configuration:** *Site URL* là `https://gradingweb.vercel.app` (không có dấu `/` cuối).
+8. **Supabase → Authentication → Sign In / Providers → Email:** *Email OTP Expiration* là `86400` (24 giờ).
+9. **Đưa lên:** chạy migration `20261228064336_account_requests.sql`, deploy Edge Function `account-requests` (tắt *Verify JWT*), thêm `TURNSTILE_SITE_KEY` vào Vercel rồi deploy web.
+10. **Nối bot:** mở `https://ecizrflgiyakbohgxuot.supabase.co/functions/v1/account-requests/setup` (thấy `{"status":"ok"}`), nhắn bất kỳ cho bot để nhận *ID Telegram*, rồi thêm ID đó vào *Edge Functions → Secrets* với tên `TELEGRAM_ADMIN_ID`. Chỉ ID này bấm được nút Duyệt / Từ chối.
+
+Đổi bot token thì mở lại địa chỉ `/setup` một lần. Kiểm thử: `node --test tests/test_account_requests.mjs`.
 
 ### Khôi phục khi Supabase bị tạm dừng
 

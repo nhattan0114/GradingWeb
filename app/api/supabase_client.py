@@ -78,6 +78,14 @@ class Supabase:
     def set_password(self, token: str, password: str) -> None:
         self._send("PUT", "/auth/v1/user", token, json={"password": password})
 
+    def verify_link(self, link_type: str, token_hash: str) -> Dict[str, Any]:
+        """Đổi mã dùng một lần trong email (mời / quên mật khẩu) lấy phiên đăng nhập."""
+        return self._send("POST", "/auth/v1/verify", json={"type": link_type, "token_hash": token_hash}).json()
+
+    def account_request(self, action: str, body: Dict[str, Any]) -> None:
+        """Gọi Edge Function account-requests (nơi duy nhất giữ khoá quản trị)."""
+        self._send("POST", f"/functions/v1/account-requests/{action}", json=body)
+
     # ------------------------------------------------------------------ dữ liệu
     def select(self, token: str, table: str, params: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
         """Đọc hết các dòng khớp điều kiện (tự lật trang). params phải có 'order' ổn định."""

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>Yêu cầu tài khoản - Chấm Thi Trắc Nghiệm</title>
+    <link rel="stylesheet" href="/cloud.css">
+</head>
+<body class="center">
+    <form class="card narrow" id="public-form" data-action="/api/auth/request-account">
+        <h1>Yêu cầu tài khoản</h1>
+        <label for="full_name">Họ tên</label>
+        <input id="full_name" name="full_name" autocomplete="name" maxlength="100" required autofocus>
+        <label for="school">Trường</label>
+        <input id="school" name="school" autocomplete="organization" maxlength="150" required>
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        <label for="phone">Số điện thoại/Zalo (không bắt buộc)</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="30">
+        <label for="message">Lời nhắn (không bắt buộc)</label>
+        <textarea id="message" name="message" maxlength="500"></textarea>
+        <div class="captcha" id="captcha"></div>
+        <button type="submit" class="primary">Gửi yêu cầu</button>
+        <p class="error" id="error" role="alert"></p>
+        <p class="links"><a href="/cloud-login.html">Về trang đăng nhập</a></p>
+    </form>
+    <section class="card narrow" id="done" hidden>
+        <h1>Đã gửi yêu cầu</h1>
+        <p>Khi được duyệt, bạn sẽ nhận email có liên kết để đặt mật khẩu. Nếu chưa thấy, hãy xem cả mục Thư rác.</p>
+        <p class="links"><a href="/cloud-login.html">Về trang đăng nhập</a></p>
+    </section>
+    <script src="/public-form.js"></script>
+</body>
+</html>
